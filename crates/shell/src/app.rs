@@ -192,6 +192,7 @@ pub struct App {
     reached: Vec<isize>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    edge_dwell: crate::browser::Dwell,
     pub game: bool,
     visible: bool,
     listening: bool,
@@ -291,6 +292,7 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
+            edge_dwell: crate::browser::Dwell::default(),
             game: false,
             visible: true,
             listening: false,
@@ -520,20 +522,16 @@ impl App {
                 // A double-click on the title bar can resize the same foreground
                 // window without changing the app list. Use the existing timer.
                 if self.visible && !self.game {
-                    if self.screens.iter().any(|s| s.browser != crate::browser::maximised(crate::browser::top(&self.st.wins, s.m.id), &s.m)) {
+                    if self.screens.iter().any(|s| s.front != crate::browser::front(crate::browser::top(&self.st.wins, s.m.id), &s.m)) {
                         self.look_around();
                     }
-                    // Full-screen videos keep their edge clicks. Only a deliberate
-                    // hover can reveal Smooth and only if the browser option is on.
-                    if self.screens.iter().any(|s| self.browser_edge(s)) {
-                        self.after(Tick::Reveal, 180);
-                    }
                 }
+                self.poll_edge();
                 let mut busy = false;
                 for s in &mut self.screens {
                     busy |= s.gpu_tick(&self.st, self.visible && !self.game);
                 }
-                self.after(Tick::Optics, if busy { 33 } else { 125 });
+                self.after(Tick::Optics, if busy || self.edge_dwell.pending() { 33 } else { 125 });
             }
             Tick::Minute => {
                 self.st.now = util::local_now();
@@ -606,7 +604,7 @@ impl App {
                 }
             }
             Tick::Reveal => {
-                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && ((!self.covered.contains(&s.m.id) && self.at_edge(s)) || self.browser_edge(s))) {
+                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !s.passive_edge && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);
                     self.look_around();
                 }
@@ -1246,7 +1244,7 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.bar.hide_in_browser, Relaxed);
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.bar.hide_in_browser || c.bar.hide_in_apps, Relaxed);
         let on = c.bar.reserves_space() && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1342,7 +1340,11 @@ impl App {
         self.reached.clear();
         for s in &mut self.screens {
             let active = crate::browser::top(&self.st.wins, s.m.id);
-            s.browser = crate::browser::maximised(active, &s.m);
+            let next = crate::browser::front(active, &s.m);
+            if s.front != next && self.revealed == Some(s.m.id) {
+                self.revealed = None;
+            }
+            s.front = next;
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
             if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
                 self.reached.push(s.m.id);
@@ -1373,12 +1375,12 @@ impl App {
         }
         if let Some(m) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
-            let near = self.screens.iter().any(|s| s.m.id == m && (!covered.contains(&m) || (s.browser && self.st.cfg.bar.hide_in_browser)) && self.near(s));
-            let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None);
-            if !near && !busy {
+            let near = self.screens.iter().any(|s| s.m.id == m && (!covered.contains(&m) || s.front.can_reveal(&self.st.cfg.bar, true)) && self.near(s));
+            let busy = self.shown.panel.as_ref().is_some_and(|p| p.monitor == m) || self.shown.menu.as_ref().is_some_and(|p| p.monitor == m) || !matches!(self.grab, crate::input::Grab::None);
+            if self.game || (!near && !busy) {
                 self.revealed = None;
             } else {
-                self.after(Tick::Look, 400);
+                self.after(Tick::Look, 200);
             }
         }
         self.covered = covered;
@@ -1391,10 +1393,9 @@ impl App {
             let full = self.covered.contains(&id);
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
-            let hide_browser = self.st.cfg.bar.hide_in_browser && s.browser;
-            let away = full || hide_browser || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
-            // It does not leave from under the pointer, except for something that is full screen.
-            if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
+            let away = s.passive_edge || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
+            // A pointer over the app's bottom controls is not an explicit reveal.
+            if away && !s.passive_edge && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
                 self.revealed = Some(id);
                 self.after(Tick::Look, 400);
             }
@@ -1453,14 +1454,24 @@ impl App {
     pub fn at_edge(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
     }
-    fn browser_edge(&self, s: &Overlay) -> bool {
-        self.st.cfg.bar.hide_in_browser
-            && s.browser
-            && s.side != Side::Here
-            && self.covered.contains(&s.m.id)
-            && !self.game
-            && self.visible
-            && self.depth(s).is_some_and(|d| d >= 0 && d as f32 <= (2.0 * s.scale).ceil())
+    /// The app underneath keeps the entire screen, including clicks on the last pixel.
+    /// Only a sustained hover with the mouse up asks the bar to come back.
+    fn poll_edge(&mut self) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
+        let screen = if self.visible && !self.game && matches!(self.grab, crate::input::Grab::None) {
+            let bottom = i32::from(self.st.cfg.bar.edge == Edge::Bottom);
+            self.screens
+                .iter()
+                .find(|s| s.side != Side::Here && s.front.can_reveal(&self.st.cfg.bar, self.covered.contains(&s.m.id)) && self.depth(s).is_some_and(|depth| (0..2).contains(&(depth - bottom))))
+                .map(|s| s.m.id)
+        } else {
+            None
+        };
+        let down = screen.is_some() && !self.run.hands_off && [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|key| unsafe { GetAsyncKeyState(key.0 as i32) < 0 });
+        if let Some(id) = self.edge_dwell.poll(screen, down, Instant::now()) {
+            self.revealed = Some(id);
+            self.look_around();
+        }
     }
     fn near(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
@@ -1994,7 +2005,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide, c.bar.hide_in_browser)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide, c.bar.hide_in_browser, c.bar.hide_in_apps)
         };
         if g(&was) != g(&now) {
             self.take_over();

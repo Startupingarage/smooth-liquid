@@ -1,8 +1,10 @@
 // Smooth Liquid. Added by Startupingarage on 2026-12-26. See CHANGES.md.
-//! Browser behaviour is local to each monitor and never depends on the page title.
+//! Window behaviour is local to each monitor and never depends on window titles.
 use smooth_core::color::{Color, Palette};
+use smooth_core::config::Bar;
 use smooth_platform::util::{hwnd, Monitor};
 use smooth_platform::wins::Win;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONULL};
@@ -57,19 +59,89 @@ pub fn top(windows: &[Win], monitor: isize) -> Option<&Win> {
     })
 }
 
-pub fn maximised(top: Option<&Win>, m: &Monitor) -> bool {
-    let Some(w) = top.filter(|w| browser(&w.exe)) else { return false };
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Front {
+    #[default]
+    Normal,
+    Browser,
+    App,
+}
+impl Front {
+    fn classify(w: &Win, expanded: bool) -> Self {
+        if !expanded {
+            Self::Normal
+        } else if browser(&w.exe) {
+            Self::Browser
+        } else {
+            Self::App
+        }
+    }
+
+    pub fn hides(self, bar: &Bar) -> bool {
+        match self {
+            Self::Browser => bar.hide_in_browser,
+            Self::App => bar.hide_in_apps,
+            Self::Normal => false,
+        }
+    }
+
+    /// The browser option includes F11. Games and other full-screen applications
+    /// retain exclusive use of the edge, including when a setting changes.
+    pub fn can_reveal(self, bar: &Bar, full: bool) -> bool {
+        self.hides(bar) && (!full || self == Self::Browser)
+    }
+}
+
+pub fn front(top: Option<&Win>, m: &Monitor) -> Front {
+    let Some(w) = top else { return Front::Normal };
+    Front::classify(w, expanded(w, m))
+}
+
+fn expanded(w: &Win, m: &Monitor) -> bool {
     let h = hwnd(w.hwnd);
     unsafe {
         if IsZoomed(h).as_bool() {
             return true;
         }
-        // Some browsers use a borderless window the size of the monitor.
+        // Borderless applications can occupy the display without WS_MAXIMIZE.
         let mut r = RECT::default();
         if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, (&mut r as *mut RECT).cast(), size_of::<RECT>() as u32).is_err() && GetWindowRect(h, &mut r).is_err() {
             return false;
         }
         fills(r, RECT { left: m.x, top: m.y, right: m.x + m.w, bottom: m.y + m.h })
+    }
+}
+
+/// No transparent input window sits over the last row of pixels. Confirm
+/// stationary intent on one monitor using the existing compositor timer.
+#[derive(Default)]
+pub struct Dwell {
+    start: Option<(isize, Instant)>,
+    blocked: bool,
+}
+impl Dwell {
+    pub fn pending(&self) -> bool {
+        self.start.is_some() && !self.blocked
+    }
+
+    pub fn poll(&mut self, screen: Option<isize>, mouse_down: bool, now: Instant) -> Option<isize> {
+        let Some(id) = screen else {
+            *self = Self::default();
+            return None;
+        };
+        if self.start.is_none_or(|(m, _)| m != id) {
+            self.start = Some((id, now));
+            self.blocked = false;
+        }
+        // A click or a drag on the bottom row belongs to the underlying app.
+        // Require the pointer to leave this edge before starting another dwell.
+        self.blocked |= mouse_down;
+        if !self.blocked && self.start.is_some_and(|(_, t)| now.duration_since(t) >= Duration::from_millis(180)) {
+            self.start = None;
+            Some(id)
+        } else {
+            None
+        }
     }
 }
 
@@ -118,6 +190,52 @@ mod tests {
         let current = |w: &Win| if browser(&w.exe) { 2 } else { w.monitor };
         assert_eq!(first_on(&list, 1, current).unwrap().exe, "Code.exe");
         assert_eq!(first_on(&list, 2, current).unwrap().exe, "browser.exe");
+    }
+
+    #[test]
+    fn separate_switches_for_browsers_and_native_apps() {
+        let mut cfg = smooth_core::config::Config::default();
+        for app in [false, true] {
+            for web in [false, true] {
+                cfg.bar.hide_in_apps = app;
+                cfg.bar.hide_in_browser = web;
+                for name in ["ChatGPT.exe", "Codex.exe", "Code.exe", "explorer.exe", "browser.exe"] {
+                    let w = win(name, 1, false);
+                    let front = Front::classify(&w, true);
+                    let is_browser = name == "browser.exe";
+                    assert_eq!(front.hides(&cfg.bar), if is_browser { web } else { app });
+                    assert_eq!(front.can_reveal(&cfg.bar, true), is_browser && web);
+                    assert!(!Front::classify(&w, false).hides(&cfg.bar));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn edge_needs_continuous_hover_on_one_display() {
+        let t = Instant::now();
+        let mut d = Dwell::default();
+        let mut at = |screen, down, ms| d.poll(screen, down, t + Duration::from_millis(ms));
+        assert_eq!(at(Some(1), false, 0), None);
+        assert_eq!(at(Some(1), false, 170), None);
+        assert_eq!(at(None, false, 175), None);
+        assert_eq!(at(Some(1), false, 200), None);
+        assert_eq!(at(Some(2), false, 380), None);
+        assert_eq!(at(Some(2), false, 560), Some(2));
+        assert!(!d.pending());
+    }
+
+    #[test]
+    fn a_drag_or_click_blocks_reveal_until_the_pointer_leaves() {
+        let t = Instant::now();
+        let mut d = Dwell::default();
+        assert_eq!(d.poll(Some(1), false, t), None);
+        assert_eq!(d.poll(Some(1), true, t + Duration::from_millis(50)), None);
+        assert!(!d.pending());
+        assert_eq!(d.poll(Some(1), false, t + Duration::from_secs(2)), None);
+        assert_eq!(d.poll(None, false, t + Duration::from_secs(3)), None);
+        assert_eq!(d.poll(Some(1), false, t + Duration::from_secs(4)), None);
+        assert_eq!(d.poll(Some(1), false, t + Duration::from_millis(4190)), Some(1));
     }
 
     #[test]

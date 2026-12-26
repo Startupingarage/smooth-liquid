@@ -97,6 +97,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                     if st.cfg.bar.hide_in_browser { tr("Turn off browser auto-hide") } else { tr("Auto-hide in maximised browsers") },
                     Act::Set(std::rc::Rc::new(|c| c.bar.hide_in_browser ^= true)),
                 ),
+                i(
+                    if st.cfg.bar.hide_in_apps { g::PIN } else { g::HIDE },
+                    if st.cfg.bar.hide_in_apps { tr("Turn off app auto-hide") } else { tr("Auto-hide in maximised apps") },
+                    Act::Set(std::rc::Rc::new(|c| c.bar.hide_in_apps ^= true)),
+                ),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),

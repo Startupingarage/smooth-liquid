@@ -179,8 +179,10 @@ pub struct Overlay {
     held: Option<Held>,
     region: Vec<(i32, i32, i32, i32, i32)>,
     pub side: Side,
-    /// The front application on this screen is a maximised browser.
-    pub browser: bool,
+    /// Classify the front window independently on each screen.
+    pub front: crate::browser::Front,
+    /// When hidden, leave the last row of pixels clickable by the app below.
+    pub passive_edge: bool,
     /// Only the pill is showing while the other islands are hidden.
     alone: bool,
     /// What was out of sight goes to its new place unseen.
@@ -248,7 +250,8 @@ impl Overlay {
             held: None,
             region: vec![],
             side: Side::Here,
-            browser: false,
+            front: crate::browser::Front::Normal,
+            passive_edge: false,
             alone: false,
             unseen: false,
             kept_off: false,
@@ -609,7 +612,7 @@ impl Overlay {
         self.fit_content();
         let k = self.scale;
         let mut v: Vec<_> = vec![];
-        if self.side != Side::Here && !self.kept_off {
+        if self.side != Side::Here && !self.passive_edge {
             // A thread at the edge brings the bar back.
             let strip = (2.0 * k).round().max(2.0) as i32;
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
@@ -772,7 +775,7 @@ impl Overlay {
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));
-            if !self.kept_off {
+            if !self.passive_edge {
                 win::raise(self.input);
             }
         } else if was == Side::Gone {
@@ -786,9 +789,12 @@ impl Overlay {
         win::raise(self.show);
         win::raise(self.input);
     }
-    /// Leave the edge to what is full screen: neither the pointer nor clicks end up with us there.
+    /// Also rebuild the input region when switching between two hidden modes.
     pub fn keep_off(&mut self, st: &State, on: bool) {
-        if std::mem::replace(&mut self.kept_off, on) != on {
+        let passive = on || self.front.hides(&st.cfg.bar);
+        if self.kept_off != on || self.passive_edge != passive {
+            self.kept_off = on;
+            self.passive_edge = passive;
             self.mask(st);
         }
     }
@@ -894,7 +900,7 @@ impl Overlay {
             return Ok(());
         }
         for (_, surface) in &self.bar {
-            let matte = self.browser && matches!(surface.what, What::Island(_));
+            let matte = self.front == crate::browser::Front::Browser && matches!(surface.what, What::Island(_));
             let was_matte = !surface.glass.uses_lens();
             if matte != was_matte {
                 if matte {
@@ -925,7 +931,7 @@ impl Overlay {
         }
         let path = self.diagnostics.map(|_| self.gpu_path());
         let Some(live) = self.live.as_mut() else { return false };
-        if !enabled || (self.kept_off && !(self.browser && st.cfg.bar.hide_in_browser)) {
+        if !enabled || (self.kept_off && !self.front.can_reveal(&st.cfg.bar, true)) {
             let _ = live.update(Vec::new(), &[], &[], self.scale);
             self.previous.clear();
             return false;
@@ -997,7 +1003,16 @@ impl Overlay {
                 report.push_str(&format!(" access={consent} borderless={no_border}"));
                 report.push_str(&format!(" copied_px={} skipped={}", live.copied_pixels, live.skipped_frames));
                 let matte = self.bar.iter().filter(|(_, s)| matches!(s.what, What::Island(_)) && !s.glass.uses_lens()).count();
-                report.push_str(&format!(" browser={} matte={matte} side={:?} hover={} full={}", self.browser, self.side, st.cfg.bar.hide_in_browser, self.kept_off));
+                report.push_str(&format!(
+                    " browser={} matte={matte} side={:?} hover={} full={} front={:?} apps={} passive={}",
+                    self.front == crate::browser::Front::Browser,
+                    self.side,
+                    st.cfg.bar.hide_in_browser,
+                    self.kept_off,
+                    self.front,
+                    st.cfg.bar.hide_in_apps,
+                    self.passive_edge
+                ));
                 report.push_str(&format!(" edge_lens={}", live.edge_lens()));
                 for (i, s) in &self.bar {
                     let r = s.glass.target().rect;
@@ -1071,7 +1086,7 @@ impl Overlay {
         if self.side != Side::Gone {
             win::raise(self.show);
             win::raise(self.input);
-        } else if !self.kept_off {
+        } else if !self.passive_edge {
             win::raise(self.input);
         }
     }

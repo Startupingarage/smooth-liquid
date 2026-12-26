@@ -184,6 +184,8 @@ pub struct Bar {
     pub hide: Hide,
     /// Reveal the bar at the screen edge while the browser is maximised.
     pub hide_in_browser: bool,
+    /// Separate from browsers so existing browser-only profiles keep their behaviour.
+    pub hide_in_apps: bool,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
@@ -205,7 +207,7 @@ impl Bar {
     /// An appbar reservation is permanent across applications. Suspend it
     /// while the browser can expand to the edge, preserving the preference.
     pub fn reserves_space(&self) -> bool {
-        self.reserve_space && self.hide == Hide::Never && !self.hide_in_browser
+        self.reserve_space && self.hide == Hide::Never && !self.hide_in_browser && !self.hide_in_apps
     }
 
     pub fn toggle_tray_pin(&mut self, key: &str) {
@@ -345,6 +347,7 @@ impl Default for Bar {
             floating_panels: false,
             hide: Hide::Never,
             hide_in_browser: false,
+            hide_in_apps: false,
             reserve_space: false,
             icon_size: 26.0,
             magnify: true,
@@ -472,6 +475,18 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn maximised_apps_do_not_change_the_browser_preference() {
+        let mut c = Config::parse("[bar]\nreserve_space = true\nhide = 'never'\nhide_in_browser = true");
+        assert!(c.bar.hide_in_browser && !c.bar.hide_in_apps);
+        c.bar.hide_in_browser = false;
+        c.bar.hide_in_apps = true;
+        let mut saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert!(saved.bar.hide_in_apps && !saved.bar.hide_in_browser && !saved.bar.reserves_space());
+        saved.bar.hide_in_apps = false;
+        assert!(saved.bar.reserves_space());
+    }
+
     #[test]
     fn browser_hover_is_opt_in_and_restores_the_space_preference() {
         let mut c = Config::parse("[bar]\nreserve_space = true\nhide = 'never'");
