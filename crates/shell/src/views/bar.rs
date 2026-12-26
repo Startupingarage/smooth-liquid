@@ -6,7 +6,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Edge, Island};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
@@ -462,6 +462,20 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
     }
 }
 
+/// Icons grow away from the screen edge. Keep the running marker on the fixed
+/// side of the icon, including at the largest icon size.
+fn app_rects(slot: Rect, size: f32, edge: Edge, width: f32) -> (Rect, Rect) {
+    let inset = ((slot.h - size) / 2.0 + 1.0).max(7.0);
+    let at = |offset: f32, h: f32| match edge {
+        Edge::Top => slot.y + offset,
+        Edge::Bottom => slot.bottom() - offset - h,
+    };
+    let icon = rect(slot.cx() - size / 2.0, at(inset, size), size, size);
+    let height = 3.4;
+    let marker = rect(slot.cx() - width / 2.0, at((inset - 2.0).min(6.0) - height, height), width, height);
+    (icon, marker)
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
@@ -486,7 +500,14 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.tip = Some(name.clone());
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
-            let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
+            let width = if on {
+                16.0
+            } else if t.windows.len() > 1 {
+                9.0
+            } else {
+                4.0
+            };
+            let (icon, marker) = app_rects(r, icon, st.cfg.bar.edge, width);
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
                 Some(b) => Drawn::Icon(b, 1.0),
@@ -494,13 +515,6 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
             if !t.windows.is_empty() {
-                let w = if on {
-                    16.0
-                } else if t.windows.len() > 1 {
-                    9.0
-                } else {
-                    4.0
-                };
                 let col = if alert {
                     c.warn
                 } else if on {
@@ -508,7 +522,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     c.faint
                 };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: marker, draw: Drawn::Dot(col), magnify: false });
             }
         });
     }
@@ -778,6 +792,26 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn running_markers_clear_the_fixed_edge_of_magnified_apps() {
+        use super::{app_rects, rect, Edge, H, SLOT};
+        use crate::surface::px;
+        use smooth_core::config::Bar;
+        let slot = rect(47.0, 0.0, SLOT, H);
+        for size in Bar::ICON_SIZE_MIN as u32..=Bar::ICON_SIZE_MAX as u32 {
+            for width in [4.0, 9.0, 16.0] {
+                for scale in [0.85, 1.0, 1.25, 1.5, 1.75, 2.0] {
+                    let (icon, dot) = app_rects(slot, size as f32, Edge::Top, width);
+                    let (icon, dot) = (px(icon, scale), px(dot, scale));
+                    assert!(dot.y >= 1.0 && dot.bottom() < icon.y && icon.bottom() < px(slot, scale).bottom());
+                    let (icon, dot) = app_rects(slot, size as f32, Edge::Bottom, width);
+                    let (icon, dot) = (px(icon, scale), px(dot, scale));
+                    assert!(icon.y >= 1.0 && icon.bottom() < dot.y && dot.bottom() < px(slot, scale).bottom());
+                }
+            }
+        }
+    }
+
     #[test]
     fn codes_are_split_in_half() {
         assert_eq!(super::spaced("482913"), "482 913");

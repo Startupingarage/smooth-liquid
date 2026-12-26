@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
+pub mod wallpaper;
+
 /// Everything that arrives from other threads.
 pub enum Msg {
     Key(os::keys::Key),
@@ -463,26 +465,6 @@ fn codex() -> Option<Plan> {
         f.read_to_end(&mut b).ok()?;
         usage::codex(&String::from_utf8_lossy(&b), *at)
     })
-}
-
-/// `screens`: the ones that need a lens source, as id, x, y, width, height.
-pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
-    let link = link.clone();
-    thread("wallpaper", move || {
-        let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
-        let accent = smooth_core::color::accent(&small.rgba());
-        let blurred = screens
-            .into_iter()
-            .map(|(id, x, y, w, h)| {
-                let p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), w.max(1) as u32, h.max(1) as u32);
-                // One diffused image per display, off the UI thread.
-                let mut soft = p.shrink(p.w / 4, p.h / 4);
-                soft.blur(2);
-                (id, p, soft)
-            })
-            .collect();
-        link.send(Msg::Wallpaper(small, accent, blurred));
-    });
 }
 
 /// Let the user choose a picture for an app.

@@ -131,6 +131,7 @@ pub struct Services {
     pub stats: Sender<Option<bool>>,
     pub clips: Sender<()>,
     pub loader: Loader,
+    pub wallpaper: jobs::wallpaper::Worker,
 }
 
 /// How it was started.
@@ -256,6 +257,7 @@ impl App {
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
+            wallpaper: jobs::wallpaper::Worker::new(&link),
         };
         let mut a = App {
             gfx,
@@ -721,8 +723,8 @@ impl App {
                 }
             }
             Ev::Settings(what) => {
-                // SPI_SETDESKWALLPAPER
-                if what == 0x14 {
+                // SPI_SETDESKWALLPAPER or a general settings broadcast.
+                if matches!(what, 0 | 0x14) {
                     self.wallpaper();
                 }
                 let look = util::system_look();
@@ -736,6 +738,7 @@ impl App {
             }
             Ev::Display => self.after(Tick::Display, 400),
             Ev::Resumed => {
+                self.wallpaper();
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
                 for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
@@ -1146,7 +1149,7 @@ impl App {
     pub fn wallpaper(&self) {
         let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v);
+        self.to.wallpaper.refresh(main, v);
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
