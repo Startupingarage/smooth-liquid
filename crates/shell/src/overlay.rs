@@ -179,6 +179,8 @@ pub struct Overlay {
     held: Option<Held>,
     region: Vec<(i32, i32, i32, i32, i32)>,
     pub side: Side,
+    /// The front application on this screen is a maximised browser.
+    pub browser: bool,
     /// Only the pill is showing while the other islands are hidden.
     alone: bool,
     /// What was out of sight goes to its new place unseen.
@@ -246,6 +248,7 @@ impl Overlay {
             held: None,
             region: vec![],
             side: Side::Here,
+            browser: false,
             alone: false,
             unseen: false,
             kept_off: false,
@@ -884,6 +887,27 @@ impl Overlay {
     fn gpu_path(&self) -> std::path::PathBuf {
         smooth_platform::util::data_dir().join(format!("gpu-{}-{}.txt", std::process::id(), self.m.id))
     }
+    /// Resting capsules can use the compositor's matte material. A capsule
+    /// that grows into a panel must regain its own lens, even on the same frame.
+    fn browser_material(&self, st: &State) -> Result<()> {
+        if !matches!(self.style.backdrop, Backdrop::Wallpaper(..)) {
+            return Ok(());
+        }
+        for (_, surface) in &self.bar {
+            let matte = self.browser && matches!(surface.what, What::Island(_));
+            let was_matte = !surface.glass.uses_lens();
+            if matte != was_matte {
+                if matte {
+                    let style = GlassStyle::new(Backdrop::Live, self.scale);
+                    surface.glass.style(&style, &crate::browser::matte(st.pal))?;
+                } else {
+                    surface.glass.style(&self.style, &st.pal)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn gpu_tick(&mut self, st: &State, enabled: bool) -> bool {
         use smooth_compose::live::Source;
         use windows::Win32::{
@@ -891,12 +915,17 @@ impl Overlay {
             Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS},
             UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsIconic, IsWindowVisible},
         };
+        if enabled && self.browser_material(st).is_err() {
+            if let Some(live) = &mut self.live {
+                live.errors += 1;
+            }
+        }
         if self.live.as_ref().is_some_and(|l| l.generation != self.gfx.generation()) {
             self.live = None;
         }
         let path = self.diagnostics.map(|_| self.gpu_path());
         let Some(live) = self.live.as_mut() else { return false };
-        if !enabled || self.kept_off {
+        if !enabled || (self.kept_off && !(self.browser && st.cfg.bar.hide_in_browser)) {
             let _ = live.update(Vec::new(), &[], &[], self.scale);
             self.previous.clear();
             return false;
@@ -967,6 +996,8 @@ impl Overlay {
                 let (consent, no_border) = live.border_status();
                 report.push_str(&format!(" access={consent} borderless={no_border}"));
                 report.push_str(&format!(" copied_px={} skipped={}", live.copied_pixels, live.skipped_frames));
+                let matte = self.bar.iter().filter(|(_, s)| matches!(s.what, What::Island(_)) && !s.glass.uses_lens()).count();
+                report.push_str(&format!(" browser={} matte={matte} side={:?} hover={} full={}", self.browser, self.side, st.cfg.bar.hide_in_browser, self.kept_off));
                 report.push_str(&format!(" edge_lens={}", live.edge_lens()));
                 for (i, s) in &self.bar {
                     let r = s.glass.target().rect;
@@ -976,6 +1007,10 @@ impl Overlay {
                     let r = pop.glass.target().rect;
                     let kind = if matches!(pop.what, What::Start) { "Start" } else { "Panel" };
                     report.push_str(&format!(" {kind}({:.0},{:.0},{:.0},{:.0})", r.x, r.y, r.w, r.h));
+                }
+                if let Some(menu) = &self.menu {
+                    let r = menu.glass.target().rect;
+                    report.push_str(&format!(" Menu({:.0},{:.0},{:.0},{:.0})", r.x, r.y, r.w, r.h));
                 }
                 if let Some(p) = path {
                     let _ = std::fs::write(p, report);

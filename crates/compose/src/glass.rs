@@ -367,6 +367,10 @@ impl Glass {
     pub fn gpu_ready(&self) -> bool {
         self.lens.borrow().as_ref().is_some_and(|l| l.gpu)
     }
+    /// Includes the wallpaper fallback when GPU capture is unavailable.
+    pub fn uses_lens(&self) -> bool {
+        self.lens.borrow().is_some()
+    }
     pub fn has_gpu_lens(&self) -> bool {
         self.lens.borrow().as_ref().is_some_and(|l| l.device_render)
     }

@@ -517,6 +517,18 @@ impl App {
     fn tick(&mut self, t: Tick) {
         match t {
             Tick::Optics => {
+                // A double-click on the title bar can resize the same foreground
+                // window without changing the app list. Use the existing timer.
+                if self.visible && !self.game {
+                    if self.screens.iter().any(|s| s.browser != crate::browser::maximised(crate::browser::top(&self.st.wins, s.m.id), &s.m)) {
+                        self.look_around();
+                    }
+                    // Full-screen videos keep their edge clicks. Only a deliberate
+                    // hover can reveal Smooth and only if the browser option is on.
+                    if self.screens.iter().any(|s| self.browser_edge(s)) {
+                        self.after(Tick::Reveal, 180);
+                    }
+                }
                 let mut busy = false;
                 for s in &mut self.screens {
                     busy |= s.gpu_tick(&self.st, self.visible && !self.game);
@@ -594,7 +606,7 @@ impl App {
                 }
             }
             Tick::Reveal => {
-                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
+                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && ((!self.covered.contains(&s.m.id) && self.at_edge(s)) || self.browser_edge(s))) {
                     self.revealed = Some(s.m.id);
                     self.look_around();
                 }
@@ -913,7 +925,10 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
-            Msg::Windows(wins::Change::Foreground) => self.tray_foreground(false),
+            Msg::Windows(wins::Change::Foreground) => {
+                self.tray_foreground(false);
+                self.after(Tick::Windows, 40);
+            }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Taskbar) => {
                 if !self.run.trial {
@@ -1231,8 +1246,8 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.bar.hide_in_browser, Relaxed);
+        let on = c.bar.reserves_space() && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -1325,13 +1340,15 @@ impl App {
         let front = wins::foreground();
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
-        for s in &self.screens {
+        for s in &mut self.screens {
+            let active = crate::browser::top(&self.st.wins, s.m.id);
+            s.browser = crate::browser::maximised(active, &s.m);
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
             if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
                 self.reached.push(s.m.id);
             }
             // What is in front on that screen decides, not only what has the keyboard.
-            let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
+            let top = active.map(|w| w.hwnd);
             if [Some(front), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id)) {
                 covered.push(s.m.id);
             }
@@ -1356,7 +1373,7 @@ impl App {
         }
         if let Some(m) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
-            let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s));
+            let near = self.screens.iter().any(|s| s.m.id == m && (!covered.contains(&m) || (s.browser && self.st.cfg.bar.hide_in_browser)) && self.near(s));
             let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None);
             if !near && !busy {
                 self.revealed = None;
@@ -1374,7 +1391,8 @@ impl App {
             let full = self.covered.contains(&id);
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
-            let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
+            let hide_browser = self.st.cfg.bar.hide_in_browser && s.browser;
+            let away = full || hide_browser || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
             if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
                 self.revealed = Some(id);
@@ -1434,6 +1452,15 @@ impl App {
     }
     pub fn at_edge(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
+    }
+    fn browser_edge(&self, s: &Overlay) -> bool {
+        self.st.cfg.bar.hide_in_browser
+            && s.browser
+            && s.side != Side::Here
+            && self.covered.contains(&s.m.id)
+            && !self.game
+            && self.visible
+            && self.depth(s).is_some_and(|d| d >= 0 && d as f32 <= (2.0 * s.scale).ceil())
     }
     fn near(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
@@ -1967,7 +1994,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide, c.bar.hide_in_browser)
         };
         if g(&was) != g(&now) {
             self.take_over();

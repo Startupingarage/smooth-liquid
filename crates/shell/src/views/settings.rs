@@ -248,12 +248,14 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
+            l.toggle(tr("Auto-hide in maximised browsers"), tr("Show at the screen edge, even in F11 mode"), cfg.bar.hide_in_browser, |c| c.bar.hide_in_browser ^= true);
             l.pick(
-                tr("Hide by itself"),
+                if cfg.bar.hide_in_browser { tr("Auto-hide elsewhere") } else { tr("Hide by itself") },
                 tr("Touch the edge of the screen to bring it back"),
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
             match cfg.bar.hide {
+                Hide::Never if cfg.bar.hide_in_browser => l.note(tr("Windows can use the full screen while browser auto-hide is on.")),
                 Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),

@@ -182,6 +182,8 @@ pub struct Bar {
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
     pub hide: Hide,
+    /// Reveal the bar at the screen edge while the browser is maximised.
+    pub hide_in_browser: bool,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
@@ -200,6 +202,12 @@ pub struct Bar {
 }
 
 impl Bar {
+    /// An appbar reservation is permanent across applications. Suspend it
+    /// while the browser can expand to the edge, preserving the preference.
+    pub fn reserves_space(&self) -> bool {
+        self.reserve_space && self.hide == Hide::Never && !self.hide_in_browser
+    }
+
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -336,6 +344,7 @@ impl Default for Bar {
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Never,
+            hide_in_browser: false,
             reserve_space: false,
             icon_size: 26.0,
             magnify: true,
@@ -463,6 +472,23 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn browser_hover_is_opt_in_and_restores_the_space_preference() {
+        let mut c = Config::parse("[bar]\nreserve_space = true\nhide = 'never'");
+        assert!(!c.bar.hide_in_browser);
+        assert!(c.bar.reserves_space());
+        c.bar.hide_in_browser = true;
+        let mut saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert!(saved.bar.hide_in_browser && !saved.bar.reserves_space());
+        assert_eq!(saved.bar.hide, Hide::Never);
+        saved.bar.hide_in_browser = false;
+        assert!(saved.bar.reserves_space());
+        saved.bar.hide = Hide::Covered;
+        assert!(!saved.bar.reserves_space());
+        saved.bar.hide = Hide::Always;
+        assert!(!saved.bar.reserves_space());
+    }
+
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");
