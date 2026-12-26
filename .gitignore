@@ -1,0 +1,11 @@
+# Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+/target/
+*.pdb
+/out/
+/target-*/
+/dist/
+/profile/
+__pycache__/
+*.exe
+*.log
+.env
