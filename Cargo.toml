@@ -1,10 +1,10 @@
-# Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+# Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 [workspace]
 resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.5.6"
+version = "0.5.7"
 edition = "2021"
 rust-version = "1.90"
 license = "GPL-3.0-only"

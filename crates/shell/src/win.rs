@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Windows and their messages. A window procedure only writes down what happened; the program
 //! reads it later, so nothing is ever called back in the middle of something else.
 use smooth_platform::util::{hwnd, id};
@@ -130,6 +130,18 @@ impl Drop for MouseWatch {
 /// Respect the actual rounded input region, including holes and windows above ours.
 pub fn window_at(x: i32, y: i32) -> isize {
     unsafe { id(WindowFromPhysicalPoint(POINT { x, y })) }
+}
+
+/// A monitor change destroys and recreates the input windows. Forget the old
+/// mouse-leave target and cursor shape, even if Windows reuses a window handle.
+/// Never release another application's capture or change its cursor.
+pub fn reset_pointer(mut inputs: impl Iterator<Item = isize>) {
+    WATCHED.set(0);
+    TEXT_CURSOR.set(false);
+    let owner = unsafe { id(GetCapture()) };
+    if owner != 0 && inputs.any(|h| h == owner) {
+        capture(None);
+    }
 }
 
 /// The pointer over text: a text cursor.

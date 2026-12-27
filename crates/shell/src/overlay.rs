@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! One screen: its two windows, the islands and whatever is open above them.
 use crate::clips::Flight;
 use crate::layout;
@@ -141,6 +141,42 @@ pub enum Slot {
     Bar(Island),
 }
 
+/// A full-screen app can keep the edge while Win explicitly opens a panel.
+/// No surface may depend on captured pixels while capture is paused.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LensMode {
+    All,
+    PanelsOnly,
+    Paused,
+}
+
+impl LensMode {
+    fn select(enabled: bool, fullscreen: bool, front: crate::browser::Front, bar: &smooth_core::config::Bar) -> Self {
+        if !enabled || (fullscreen && !front.can_reveal(bar, true)) {
+            Self::Paused
+        } else if front == crate::browser::Front::Browser {
+            Self::PanelsOnly
+        } else {
+            Self::All
+        }
+    }
+
+    fn matte(self, what: &What) -> bool {
+        self == Self::Paused || (self == Self::PanelsOnly && matches!(what, What::Island(_)))
+    }
+
+    fn palette(self, mut p: smooth_core::color::Palette) -> smooth_core::color::Palette {
+        if self == Self::Paused {
+            // Keep a readable body even if the compositor cannot sample the game.
+            p.tint.0.a = p.tint.0.a.max(0.85);
+            p.tint.1.a = p.tint.1.a.max(0.88);
+            p
+        } else {
+            crate::browser::matte(p)
+        }
+    }
+}
+
 pub struct Overlay {
     pub m: Monitor,
     pub scale: f32,
@@ -157,6 +193,7 @@ pub struct Overlay {
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
+    lens_mode: LensMode,
     live: Option<smooth_compose::live::Live>,
     previous: Vec<smooth_compose::Shape>,
     diagnostics: Option<(Instant, Instant)>,
@@ -237,6 +274,7 @@ impl Overlay {
             diagnostics: std::env::var_os("SMOOTH_GPU_CHECK").map(|_| (Instant::now(), Instant::now())),
             report_lens: std::env::var_os("SMOOTH_LENS_CHECK").is_some(),
             style: GlassStyle::new(Backdrop::Solid, scale),
+            lens_mode: LensMode::All,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
             thumbs_at: None,
@@ -899,24 +937,22 @@ impl Overlay {
     fn gpu_path(&self) -> std::path::PathBuf {
         smooth_platform::util::data_dir().join(format!("gpu-{}-{}.txt", std::process::id(), self.m.id))
     }
-    /// Resting capsules can use the compositor's matte material. A capsule
-    /// that grows into a panel must regain its own lens, even on the same frame.
-    fn browser_material(&self, st: &State) -> Result<()> {
+    fn sync_materials(&mut self, st: &State, mode: LensMode) -> Result<()> {
         if !matches!(self.style.backdrop, Backdrop::Wallpaper(..)) {
             return Ok(());
         }
-        for (_, surface) in &self.bar {
-            let matte = self.front == crate::browser::Front::Browser && matches!(surface.what, What::Island(_));
+        let panels = [&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten();
+        for surface in self.bar.iter().map(|(_, s)| s).chain(panels) {
+            let matte = mode.matte(&surface.what);
             let was_matte = !surface.glass.uses_lens();
-            if matte != was_matte {
-                if matte {
-                    let style = GlassStyle::new(Backdrop::Live, self.scale);
-                    surface.glass.style(&style, &crate::browser::matte(st.pal))?;
-                } else {
-                    surface.glass.style(&self.style, &st.pal)?;
-                }
+            if matte && (!was_matte || mode != self.lens_mode) {
+                let style = GlassStyle::new(Backdrop::Live, self.scale);
+                surface.glass.style(&style, &mode.palette(st.pal)).or_else(|_| surface.glass.style(&GlassStyle::new(Backdrop::Solid, self.scale), &st.pal))?;
+            } else if !matte && was_matte {
+                surface.glass.style(&self.style, &st.pal)?;
             }
         }
+        self.lens_mode = mode;
         Ok(())
     }
 
@@ -927,7 +963,8 @@ impl Overlay {
             Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS},
             UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsIconic, IsWindowVisible},
         };
-        if enabled && self.browser_material(st).is_err() {
+        let mode = LensMode::select(enabled, self.kept_off, self.front, &st.cfg.bar);
+        if self.sync_materials(st, mode).is_err() {
             if let Some(live) = &mut self.live {
                 live.errors += 1;
             }
@@ -937,23 +974,25 @@ impl Overlay {
         }
         let path = self.diagnostics.map(|_| self.gpu_path());
         let Some(live) = self.live.as_mut() else { return false };
-        if !enabled || (self.kept_off && !self.front.can_reveal(&st.cfg.bar, true)) {
-            let _ = live.update(Vec::new(), &[], &[], self.scale);
-            self.previous.clear();
-            return false;
-        }
-        let glasses: Vec<_> = self
-            .bar
-            .iter()
-            .filter(|b| self.side.shows(b.0))
-            .map(|(_, s)| (&s.glass, matches!(s.what, What::Island(_))))
-            .chain([&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten().map(|s| (&s.glass, false)))
-            .filter(|(g, _)| g.visible() && g.has_gpu_lens())
-            .collect();
+        let glasses: Vec<_> = if mode == LensMode::Paused {
+            // An empty update drops capture sessions and invalidates the sampled area.
+            Vec::new()
+        } else {
+            self.bar
+                .iter()
+                .filter(|b| self.side.shows(b.0))
+                .map(|(_, s)| (&s.glass, matches!(s.what, What::Island(_))))
+                .chain([&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten().map(|s| (&s.glass, false)))
+                .filter(|(g, _)| g.visible() && g.has_gpu_lens())
+                .collect()
+        };
         let shapes: Vec<_> = glasses.iter().map(|(g, _)| g.target()).collect();
         let mut sources: Vec<Source> = Vec::new();
         for w in &st.wins {
-            if w.minimized || w.pid == std::process::id() || shapes.is_empty() {
+            if shapes.is_empty() {
+                break;
+            }
+            if w.minimized || w.pid == std::process::id() {
                 continue;
             }
             let h = smooth_platform::util::hwnd(w.hwnd);
@@ -1008,6 +1047,8 @@ impl Overlay {
                 let (consent, no_border) = live.border_status();
                 report.push_str(&format!(" access={consent} borderless={no_border}"));
                 report.push_str(&format!(" copied_px={} skipped={}", live.copied_pixels, live.skipped_frames));
+                let lenses = self.bar.iter().map(|(_, s)| s).chain([&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten()).filter(|s| s.glass.uses_lens()).count();
+                report.push_str(&format!(" mode={mode:?} lenses={lenses}"));
                 let matte = self.bar.iter().filter(|(_, s)| matches!(s.what, What::Island(_)) && !s.glass.uses_lens()).count();
                 report.push_str(&format!(
                     " browser={} matte={matte} side={:?} hover={} full={} front={:?} apps={} passive={}",
@@ -1124,6 +1165,47 @@ fn include_tip((y, h): (i32, i32), tip: Rect, scale: f32, screen: i32) -> (i32, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn paused_capture_covers_both_growing_and_detached_surfaces() {
+        use crate::browser::Front;
+        let mut bar = smooth_core::config::Config::default().bar;
+        let surfaces =
+            [What::Island(Island::Status), What::Quick(Quick::Main), What::Widget(Island::Cpu), What::Start, What::Home, What::Menu(Menu::Bar), What::Tip("tip".into()), What::Settings(Page::General)];
+        for hide in [true, false] {
+            bar.hide_in_apps = hide;
+            bar.hide_in_browser = hide;
+            for front in [Front::App, Front::Normal] {
+                assert!(surfaces.iter().all(|w| LensMode::select(true, true, front, &bar).matte(w)));
+                assert!(surfaces.iter().all(|w| !LensMode::select(true, false, front, &bar).matte(w)));
+            }
+            let browser = LensMode::select(true, false, Front::Browser, &bar);
+            assert!(browser.matte(&surfaces[0]));
+            assert!(surfaces[1..].iter().all(|w| !browser.matte(w)));
+            assert_eq!(LensMode::select(true, true, Front::Browser, &bar).matte(&What::Start), !hide);
+            assert!(surfaces.iter().all(|w| LensMode::select(false, false, Front::Browser, &bar).matte(w)));
+        }
+    }
+
+    #[test]
+    fn fullscreen_tint_keeps_labels_readable_on_extreme_frames() {
+        use smooth_core::color::{Color, Palette};
+        for dark in [false, true] {
+            for strength in [0.32, 0.95] {
+                let p = Palette::new(dark, Color::WHITE, strength).for_widgets();
+                let matte = LensMode::Paused.palette(p);
+                for (tint, original) in [(matte.tint.0, p.tint.0), (matte.tint.1, p.tint.1)] {
+                    assert!(tint.a >= original.a);
+                    for frame in [Color::BLACK, Color::WHITE] {
+                        let body = frame.mix(tint, tint.a);
+                        for label in [p.text, p.dim, p.faint] {
+                            assert!(body.mix(label, label.a).contrast(body) >= 4.5);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn only_interactive_panels_and_menus_need_a_mouse_hook() {
         let surface = |what| Panel { what, monitor: 1, from: Rect::default() };

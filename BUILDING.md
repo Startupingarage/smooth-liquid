@@ -4,7 +4,7 @@
 
 ## Инструменты
 
-- Rust stable для x86_64 Windows и Cargo. При подготовке версии 0.5.6 использовался Rust 1.101.0, целевая платформа `x86_64-pc-windows-gnu`.
+- Rust stable для x86_64 Windows и Cargo. При подготовке версии 0.5.7 использовался Rust 1.101.0, целевая платформа `x86_64-pc-windows-gnu`.
 - Для MSVC нужны инструменты сборки C++ и Windows SDK с компилятором ресурсов `rc.exe`. Команды запускаются в Developer PowerShell.
 - Для GNU нужны MinGW-w64 и `windres.exe` в PATH. Если используется автономный Rust GNU без препроцессора C, передайте `-StandaloneGnu`. В таком режиме скрипт собирает [небольшой адаптер](tools/smooth-windres.rs) для полностью сформированного файла ресурсов.
 - При первой сборке Cargo загружает зависимости из `Cargo.lock`. В программе нет внешних шейдеров или обоев, которые требуется скачать после установки.
@@ -56,12 +56,31 @@ $env:WINDRES = (Resolve-Path .\target\smooth-windres.exe).Path
 
 Если задан `CARGO_TARGET_DIR`, замените `.\target` его значением. Тест установки работает в дочернем процессе с временными каталогами и изолированной копией реестра.
 
-Две проверки требуют подходящего компьютера. Первая создает собственное небольшое окно и проверяет смену его цвета через Windows Graphics Capture и Direct3D. Вторая проверяет список игр на компьютере, где запускали игры.
+Три проверки зависят от окружения. Первая создает собственное небольшое окно и проверяет смену его цвета через Windows Graphics Capture и Direct3D. Вторая проверяет список игр на компьютере, где запускали игры.
 
 ```powershell
 cargo test --release --locked -p smooth-compose follows_its_own_test_window -- --ignored --nocapture
 cargo test --release --locked -p smooth-platform games_windows_has_seen_are_listed -- --ignored
 ```
+
+### Проверка полноэкранного режима и смены экранов
+
+Третью проверку запускайте на отдельном рабочем столе Windows с работающим композитором и видеокартой. Тест использует пустой временный профиль, открывает собственные окна и вызывает обработчик Win внутри приложения. Разрешение и расположение экранов Windows сохраняются.
+
+```powershell
+$savedTest = $env:SMOOTH_TEST
+$savedHome = $env:SMOOTH_LIQUID_HOME
+try {
+    $env:SMOOTH_TEST = '1'
+    $env:SMOOTH_LIQUID_HOME = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))).FullName
+    cargo test --release --locked -p smooth-shell --bin smooth app::win_panels_over_fullscreen -- --ignored --exact --nocapture --test-threads=1
+} finally {
+    $env:SMOOTH_TEST = $savedTest
+    $env:SMOOTH_LIQUID_HOME = $savedHome
+}
+```
+
+При двух подключенных мониторах тест четыре раза меняет список экранов панели. При одном мониторе он пересоздает окна на нем. В обоих случаях тест проверяет сброс захвата мыши и наведения, откладывание автоустановки, матовую подложку раскрытых панелей и возврат GPU-стекла. Для проверки физического переподключения подключите второй экран, отключите его и снова подключите. Проверьте перемещение указателя между экранами и открытие панелей.
 
 ### Проверка кнопок у края экрана
 

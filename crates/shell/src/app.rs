@@ -326,7 +326,10 @@ impl App {
         a.tidy();
         a.look();
         a.windows();
-        a.build()?;
+        a.build(a.monitors())?;
+        if a.screens.is_empty() {
+            a.later(Tick::Display, 800);
+        }
         a.take_over();
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
@@ -751,7 +754,8 @@ impl App {
                 }
                 self.after(Tick::Display, 400);
             }
-            Ev::Display => self.after(Tick::Display, 400),
+            // Wait for the last resolution and DPI message of a hot-plug burst.
+            Ev::Display => self.later(Tick::Display, 400),
             Ev::Resumed => {
                 self.wallpaper();
                 self.after(Tick::Display, 800);
@@ -1184,9 +1188,9 @@ impl App {
             bits => all.into_iter().enumerate().filter(|(n, _)| bits >> n & 1 == 1).map(|m| m.1).collect(),
         }
     }
-    fn build(&mut self) -> Result<()> {
+    fn build(&mut self, monitors: Vec<util::Monitor>) -> Result<()> {
         self.screens.clear();
-        for m in self.monitors() {
+        for m in monitors {
             self.screens.push(Overlay::new(&self.gfx, &self.st, &m)?);
         }
         for s in &self.screens {
@@ -1204,26 +1208,47 @@ impl App {
     }
     /// Screens came, went or changed size.
     fn rebuild(&mut self) {
-        let same = {
-            let now = self.monitors();
-            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
-        };
-        if same {
+        let now = self.monitors();
+        if !now.is_empty() && now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m) {
             if self.gfx.recover() {
                 self.restyle();
             }
             return;
         }
-        self.start_over();
+        self.start_over_on(now);
         let _ = self.to.light.send(power::Cmd::Refresh);
     }
     pub fn start_over(&mut self) {
+        self.start_over_on(self.monitors());
+    }
+    fn start_over_on(&mut self, monitors: Vec<util::Monitor>) {
+        if monitors.is_empty() {
+            // Some drivers report no screens briefly while switching modes.
+            self.later(Tick::Display, 800);
+            return;
+        }
         self.mouse_watch = None;
+        win::reset_pointer(self.screens.iter().map(|s| s.input));
+        self.revealed = None;
+        self.edge_dwell = Default::default();
+        for t in [Tick::Reveal, Tick::Haul, Tick::Unhover, Tick::Tip] {
+            self.cancel(t);
+        }
+        if !self.run.hands_off {
+            self.last = util::cursor();
+        }
         self.st.tray_open = false;
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
-        if self.build().is_ok() {
+        if self.build(monitors).is_ok() {
+            // New input windows start visible. An ongoing game may not produce
+            // another change of state in look_around.
+            if self.game {
+                for s in &self.screens {
+                    s.vanish(true);
+                }
+            }
             if self.failed >= GIVE_BACK {
                 self.take_over();
             }
@@ -2011,6 +2036,20 @@ impl App {
         crate::update::fetch(&self.link, r, self.run.trial, automatic);
     }
 
+    // A borderless game may cover a screen without matching a known game executable.
+    fn defer_auto_install(&self) -> bool {
+        self.game
+            || !self.covered.is_empty()
+            || self.panel().is_some()
+            || self.shown.menu.is_some()
+            || self.click_protected()
+            || self.unsaved.config
+            || self.unsaved.todos
+            || self.unsaved.stash
+            || self.unsaved.own
+            || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+    }
+
     fn install_when_idle(&mut self) {
         if self.pending_update.is_none() {
             return;
@@ -2022,16 +2061,7 @@ impl App {
             return;
         };
         // Re-check at the point of installation. A panel or a game can open during the download.
-        if self.game
-            || self.panel().is_some()
-            || self.shown.menu.is_some()
-            || self.click_protected()
-            || self.unsaved.config
-            || self.unsaved.todos
-            || self.unsaved.stash
-            || self.unsaved.own
-            || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
-        {
+        if self.defer_auto_install() {
             self.after(Tick::InstallUpdate, 2500);
             return;
         }
@@ -2240,5 +2270,110 @@ pub fn start(run: Run) -> Result<()> {
     // For dragging things onto the bar.
     unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
     App::new(run)?.main_loop();
+    Ok(())
+}
+
+/// Run on a separate Windows desktop with an empty test profile. Drive the
+/// same Win-key handler as the keyboard hook, without sending keys to a game.
+#[cfg(test)]
+#[test]
+#[ignore = "requires a Windows compositor and an isolated SMOOTH_LIQUID_HOME"]
+fn win_panels_over_fullscreen() -> Result<()> {
+    use crate::browser::Front;
+    assert!(std::env::var_os("SMOOTH_TEST").is_some());
+    let profile = std::env::var_os("SMOOTH_LIQUID_HOME").expect("set SMOOTH_LIQUID_HOME to an empty directory");
+    assert!(std::fs::read_dir(profile).expect("missing test profile").next().is_none());
+    unsafe {
+        RoInitialize(RO_INIT_SINGLETHREADED)?;
+        windows::Win32::System::Ole::OleInitialize(None)?;
+    }
+    let _queue =
+        unsafe { CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })? };
+    let mut a = App::new(Run { trial: true, hands_off: true, screens: 1 })?;
+    // Rebuild using real monitor handles without changing the Windows desktop.
+    // The test is also runnable with one monitor.
+    let original_input = a.screens[0].input;
+    a.start_over_on(Vec::new());
+    assert_eq!(a.screens[0].input, original_input);
+    assert!(a.waiting(Tick::Display));
+    a.cancel(Tick::Display);
+    let count = util::monitors().len().min(2);
+    for mask in [3, 1, 3, 1] {
+        let m = a.screens[0].m.id;
+        a.edge_dwell.poll(Some(m), false, Instant::now());
+        assert!(a.edge_dwell.pending());
+        a.revealed = Some(m);
+        a.after(Tick::Reveal, 30);
+        win::capture(Some(a.screens[0].input));
+        assert!(win::captured());
+        win::reset_pointer(std::iter::empty());
+        assert!(win::captured(), "an unrelated window must retain its capture");
+        a.run.screens = mask;
+        if count == 2 {
+            a.rebuild();
+        } else {
+            a.start_over();
+        }
+        assert_eq!(a.screens.len(), if mask == 1 { 1 } else { count });
+        assert!(!win::captured());
+        assert!(!a.edge_dwell.pending());
+        assert!(!a.waiting(Tick::Reveal));
+        assert!(a.revealed.is_none());
+        assert!(a.screens.iter().all(|s| unsafe { IsWindow(Some(util::hwnd(s.input))).as_bool() }));
+        println!("After display change: {} monitors, no stale capture or hover", a.screens.len());
+    }
+    let m = a.screens[0].m.clone();
+    a.st.cfg.look.glass = Glass::Widgets;
+    a.st.cfg.look.request_borderless = false;
+    a.st.cfg.bar.hide_in_apps = true;
+    a.st.look.transparency = true;
+    a.st.wins.clear();
+    let base = Bitmap::new(m.w as u32, m.h as u32, vec![255; (m.w * m.h * 4) as usize]);
+    a.walls.insert(m.id, (base.clone(), base));
+    a.look();
+    a.restyle();
+    a.covered.clear();
+    a.screens[0].front = Front::Normal;
+    a.settle();
+    let status = Slot::Bar(Island::Status);
+    assert!(a.screens[0].surface(status).unwrap().glass.gpu_ready());
+
+    assert!(!a.defer_auto_install());
+    a.covered.push(m.id);
+    assert!(a.defer_auto_install());
+    a.screens[0].front = Front::App;
+    a.aside();
+    assert_eq!(a.screens[0].side, Side::Gone);
+    a.key(keys::Key::Win);
+    a.settle();
+    assert_eq!(a.panel(), Some(&What::Start));
+    assert_eq!(a.screens[0].side, Side::Here);
+    let matte = |a: &App, slot: Slot| {
+        let s = a.screens[0].surface(slot).unwrap();
+        assert!(!s.glass.uses_lens(), "unpainted or stale GPU texture for {:?}", s.what);
+        println!("matte {:?} {:.0} x {:.0}", s.what, s.rect.w, s.rect.h);
+    };
+    matte(&a, Slot::Pop);
+    for floating in [false, true] {
+        a.st.cfg.bar.floating_panels = floating;
+        a.key(keys::Key::Quick);
+        a.settle();
+        matte(&a, if floating { Slot::Pop } else { status });
+        a.open(What::Widget(Island::Cpu), Some(m.id), None);
+        a.settle();
+        matte(&a, Slot::Pop);
+        matte(&a, status);
+    }
+    a.key(keys::Key::Win);
+    a.settle();
+    assert_eq!(a.screens[0].side, Side::Gone);
+    a.covered.clear();
+    a.screens[0].front = Front::Normal;
+    a.dirty |= topic::CLOCK;
+    a.settle();
+    assert!(!a.defer_auto_install());
+    assert_eq!(a.screens[0].side, Side::Here);
+    assert!(a.screens[0].surface(status).unwrap().glass.gpu_ready());
+    a.leave();
     Ok(())
 }

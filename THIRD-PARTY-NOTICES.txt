@@ -1,8 +1,8 @@
-Smooth Liquid 0.5.6
+Smooth Liquid 0.5.7
 Based on Smooth 0.5.0 (42bcc18a8b64c7e0c5b82c5d0191aff53a04daea).
 Copyright (c) 2026 Smooth contributors. Changes (c) 2026 Startupingarage.
 The application is distributed under GPL-3.0-only. See LICENSE.txt in the application folder or LICENSE in the source tree.
-Source and build instructions: https://github.com/Startupingarage/smooth-liquid/tree/v0.5.6
+Source and build instructions: https://github.com/Startupingarage/smooth-liquid/tree/v0.5.7
 Original project: https://github.com/fursonek/smooth/tree/v0.5.0
 The compose, motion and shapes crates are available under MIT OR Apache-2.0.
 This distribution uses the MIT option for those crates and where offered below.
