@@ -46,6 +46,7 @@ pub enum Tick {
     Windows,
     /// Is anything covering a screen?
     Look,
+    Health,
     Cover,
     Tip,
     /// The pointer left a preview.
@@ -65,6 +66,8 @@ pub enum Tick {
     Hop,
     Switcher,
     Apps,
+    Browse,
+    FileTheme,
     Files,
     Towns,
     Rescan,
@@ -95,8 +98,6 @@ struct TrayMenu {
     focus: MenuFocus,
 }
 
-/// After this many failures the taskbar comes back while we keep trying.
-const GIVE_BACK: u32 = 3;
 /// How long a login code is offered.
 const CODE: Duration = Duration::from_secs(45);
 /// How often to look for a new version, in milliseconds.
@@ -162,6 +163,7 @@ pub struct App {
     pub unsaved: Unsaved,
     lister: wins::Lister,
     walls: HashMap<isize, (Rc<Bitmap>, Rc<Bitmap>)>,
+    desktop: jobs::desktop::Desktop,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
@@ -202,8 +204,10 @@ pub struct App {
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
-    /// How many times in a row the screens could not be set up.
-    failed: u32,
+    // Hand off only after a full paint and a live, independent watcher.
+    painted: bool,
+    protected: bool,
+    retry_display: bool,
     pub tray_click: Option<(usize, Instant)>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
@@ -237,7 +241,10 @@ pub fn file(name: &str) -> PathBuf {
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
-        let cfg = Config::load(&file("config.toml"));
+        let mut cfg = Config::load(&file("config.toml"));
+        if run.hands_off {
+            cfg.look.request_borderless = false;
+        }
         let look = util::system_look();
         win::register()?;
         let host = win::host()?;
@@ -279,6 +286,7 @@ impl App {
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
             walls: HashMap::new(),
+            desktop: jobs::desktop::Desktop::default(),
             used_up: HashMap::new(),
             agents_at: None,
             hover: None,
@@ -305,7 +313,9 @@ impl App {
             listening: false,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
-            failed: 0,
+            painted: false,
+            protected: false,
+            retry_display: false,
             tray_click: None,
             starting: vec![],
             switch_all: vec![],
@@ -330,7 +340,8 @@ impl App {
         if a.screens.is_empty() {
             a.later(Tick::Display, 800);
         }
-        a.take_over();
+        // The first settle paints the islands before Health can hide Explorer.
+        a.after(Tick::Health, 0);
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
@@ -439,11 +450,20 @@ impl App {
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
         }
         // The graphics device can be taken away at any time: a driver update, a crash, sleep.
-        if failed && self.gfx.recover() {
+        let recovered = failed && self.gfx.recover();
+        if recovered {
             self.restyle();
+            failed = false;
             for s in &mut self.screens {
-                let _ = s.refresh(&self.st, self.motion, &self.shown, topic::ALL);
+                failed |= s.refresh(&self.st, self.motion, &self.shown, topic::ALL).is_err();
             }
+        }
+        if failed {
+            self.painted = false;
+            self.retry_display = true;
+            self.after(Tick::Display, 2000);
+        } else if dirty == topic::ALL || recovered {
+            self.painted = !self.screens.is_empty();
         }
         // Populate new composition surfaces before the compositor presents them.
         for s in &mut self.screens {
@@ -539,6 +559,7 @@ impl App {
                     }
                 }
                 self.poll_edge();
+                self.desktop.poll(self.visible && !self.game && !self.run.hands_off && self.st.cfg.look.glass == Glass::Widgets, &self.screens, &self.link);
                 let mut busy = false;
                 for s in &mut self.screens {
                     busy |= s.gpu_tick(&self.st, self.visible && !self.game);
@@ -608,7 +629,15 @@ impl App {
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
-            Tick::Cover => taskbar::cover(),
+            Tick::Health => {
+                self.check_bar();
+                self.after(Tick::Health, 2000);
+            }
+            Tick::Cover => {
+                if self.protected && self.st.cfg.general.replace_taskbar {
+                    taskbar::cover();
+                }
+            }
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft {
@@ -630,6 +659,8 @@ impl App {
                     self.after(Tick::Apps, ms);
                 }
             }
+            Tick::Browse => self.browse(),
+            Tick::FileTheme => self.sync_file_theme(),
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
                 if self.st.cfg.search.files && q.chars().count() >= 2 {
@@ -773,7 +804,7 @@ impl App {
             Ev::Power => self.power(),
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
-                if !self.run.trial {
+                if self.protected && self.st.cfg.general.replace_taskbar {
                     taskbar::cover_again();
                 }
                 for s in &mut self.screens {
@@ -786,7 +817,18 @@ impl App {
                 self.screen_time();
                 self.save();
             }
+            Ev::Folder(path) => {
+                if self.protected && self.st.cfg.modules.folders && !self.game {
+                    self.rexplorer(Some(path));
+                }
+            }
             Ev::Call(Call::Quit) => self.quit(),
+            Ev::Call(Call::Restore) => {
+                if !self.run.trial && self.st.cfg.general.replace_taskbar {
+                    self.set(|c| c.general.replace_taskbar = false);
+                    self.save();
+                }
+            }
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Drag(h, at) => self.dragged(h, at),
@@ -893,6 +935,8 @@ impl App {
     pub fn message(&mut self, m: Msg) {
         let st = &mut self.st;
         match m {
+            Msg::FilePanel(reply) => self.file_reply(reply),
+            Msg::FileWindowFailed => self.say(tr("Files"), tr("Cannot open the file manager")),
             Msg::Key(k) => self.key(k),
             Msg::Players(players) => {
                 st.players = players;
@@ -951,7 +995,7 @@ impl App {
             }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Taskbar) => {
-                if !self.run.trial {
+                if self.protected && self.st.cfg.general.replace_taskbar {
                     taskbar::cover();
                     self.after(Tick::Cover, 300);
                 }
@@ -1116,6 +1160,9 @@ impl App {
                 }
                 self.dirty |= topic::WALL;
             }
+            Msg::Desktop(revision, frames) => {
+                self.desktop.finish(revision, frames, &mut self.screens, |id| self.walls.get(&id).map(|p| p.0.clone()));
+            }
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
@@ -1157,6 +1204,9 @@ impl App {
         if cfg.look.glass == Glass::Widgets {
             self.st.pal = self.st.pal.for_widgets();
         }
+        if !self.run.hands_off {
+            self.later(Tick::FileTheme, 600);
+        }
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
@@ -1166,6 +1216,7 @@ impl App {
         matches!(self.st.cfg.look.glass, Glass::Wallpaper | Glass::Widgets) || (self.st.cfg.look.glass == Glass::Live && !util::win11())
     }
     pub fn restyle(&mut self) {
+        self.desktop.invalidate(650);
         let solid = self.solid();
         let use_wall = self.wallpaper_glass();
         for s in &mut self.screens {
@@ -1209,7 +1260,7 @@ impl App {
     /// Screens came, went or changed size.
     fn rebuild(&mut self) {
         let now = self.monitors();
-        if !now.is_empty() && now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m) {
+        if !self.retry_display && !now.is_empty() && now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m) {
             if self.gfx.recover() {
                 self.restyle();
             }
@@ -1228,6 +1279,10 @@ impl App {
             return;
         }
         self.mouse_watch = None;
+        if self.panel() == Some(&What::Files) {
+            self.leave_files();
+            self.set_field(None);
+        }
         win::reset_pointer(self.screens.iter().map(|s| s.input));
         self.revealed = None;
         self.edge_dwell = Default::default();
@@ -1241,7 +1296,9 @@ impl App {
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
-        if self.build(monitors).is_ok() {
+        self.painted = false;
+        self.retry_display = self.build(monitors).is_err();
+        if !self.retry_display {
             // New input windows start visible. An ongoing game may not produce
             // another change of state in look_around.
             if self.game {
@@ -1249,35 +1306,80 @@ impl App {
                     s.vanish(true);
                 }
             }
-            if self.failed >= GIVE_BACK {
-                self.take_over();
-            }
-            self.failed = 0;
         } else {
+            self.release_bar("display-build");
             self.after(Tick::Display, 2000);
-            self.failed += 1;
-            if self.failed == GIVE_BACK && !self.run.trial {
-                // Nothing to show, so nobody should have to do without the real one.
-                keys::stop();
-                tray::stop();
-                taskbar::give_back(Duration::ZERO);
-            }
         }
         self.wallpaper();
         self.look_around();
     }
 
+    fn release_bar(&mut self, reason: &str) {
+        if std::mem::take(&mut self.protected) {
+            win::accept_folders(None);
+            keys::stop();
+            tray::stop();
+            taskbar::give_back(Duration::ZERO);
+            self.reserve();
+            crate::guard::record(reason);
+        }
+    }
+
+    fn check_bar(&mut self) {
+        let ready = self.painted && !self.retry_display && !self.screens.is_empty() && self.screens.iter_mut().all(|s| s.reconcile(self.game));
+        if !ready {
+            self.release_bar("display-unavailable");
+            self.retry_display = true;
+            self.after(Tick::Display, 800);
+            return;
+        }
+        if self.run.trial {
+            return;
+        }
+        if !crate::guard::pulse() {
+            self.release_bar("watcher-unavailable");
+            return;
+        }
+        if !self.protected {
+            self.protected = true;
+            self.take_over();
+            if self.st.cfg.modules.folders {
+                self.folder_setting();
+            }
+        } else if self.st.cfg.general.replace_taskbar && !taskbar::hidden() {
+            // The watcher restored Explorer during a stall. Only take over
+            // again after the UI has painted and can answer on this desktop.
+            taskbar::hide();
+        }
+    }
+
+    fn folder_setting(&mut self) {
+        let on = self.st.cfg.modules.folders;
+        let ok = !self.run.trial
+            && !self.run.hands_off
+            && std::env::current_exe().is_ok_and(|exe| if on { self.protected && crate::folder_default::enable(&exe).is_ok() } else { crate::folder_default::disable(&exe) });
+        if !ok {
+            self.st.cfg.modules.folders = !on;
+            self.unsaved.config = true;
+            self.after(Tick::Save, 400);
+            self.say("rexplorer", tr("Could not change the default file manager"));
+        }
+        win::accept_folders((self.st.cfg.modules.folders && !self.game && self.protected).then_some(self.host));
+    }
+
     /// Hide the taskbar, take the keys: whatever the settings say.
     pub fn take_over(&mut self) {
         let g = &self.st.cfg.general;
-        let on = !self.run.trial;
+        let on = self.protected;
         keys::WIN.store(on && g.win_key, Relaxed);
         keys::ALT_TAB.store(on && g.alt_tab, Relaxed);
         keys::VOLUME.store(on && g.media_keys, Relaxed);
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
-        if on && !self.game && (g.win_key || g.alt_tab || g.media_keys || clips) {
+        let files = self.st.cfg.modules.win_e;
+        keys::FILES.store(on && files, Relaxed);
+        if on && !self.game && (g.win_key || g.alt_tab || g.media_keys || clips || files) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1299,7 +1401,7 @@ impl App {
     fn reserve(&mut self) {
         let c = &self.st.cfg;
         wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.bar.hide_in_browser || c.bar.hide_in_apps, Relaxed);
-        let on = c.bar.reserves_space() && c.general.replace_taskbar && !self.run.trial;
+        let on = c.bar.reserves_space() && c.general.replace_taskbar && self.protected;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -1416,6 +1518,7 @@ impl App {
         };
         if game != self.game {
             self.game = game;
+            win::accept_folders((self.protected && !game && self.st.cfg.modules.folders).then_some(self.host));
             if game {
                 self.close(false);
                 keys::stop();
@@ -1585,6 +1688,9 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        if self.panel().is_none() {
+            self.desktop.reveal();
+        }
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
@@ -1596,7 +1702,7 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Calendar | What::Quick(_) => Island::Status,
-            What::Start | What::Windows(_) => Island::Apps,
+            What::Start | What::Files | What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
@@ -1610,6 +1716,9 @@ impl App {
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
+        if self.panel() == Some(&What::Files) && what != What::Files {
+            self.leave_files();
+        }
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
@@ -1640,6 +1749,13 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        if self.panel().is_none() {
+            self.desktop.reveal();
+        }
+        if self.panel() == Some(&What::Files) {
+            self.leave_files();
+            self.set_field(None);
+        }
         self.shown.panel = Some(Panel { what, monitor, from });
         self.watch_clicks();
         self.shown.tip = None;
@@ -1664,6 +1780,7 @@ impl App {
                     jobs::recent(&self.link);
                 }
             }
+            What::Files => self.file_action(crate::files::Action::Visit(self.st.files.place.clone())),
             What::Clips => self.open_clips(),
             What::Home | What::Calendar => {
                 self.st.now = util::local_now();
@@ -1693,6 +1810,7 @@ impl App {
             }
             What::Widget(Island::Memory | Island::Cpu | Island::Disk | Island::Network) => {
                 self.st.top.clear();
+                self.st.review = Default::default();
                 self.later(Tick::Stats, 0);
             }
             What::Settings(page) => {
@@ -1711,6 +1829,9 @@ impl App {
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
         self.clear_tray_menu();
+        if self.panel() == Some(&What::Files) {
+            self.leave_files();
+        }
         let panel = self.shown.panel.take();
         self.close_menu();
         self.cancel(Tick::Unhover);
@@ -2159,7 +2280,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide, c.bar.hide_in_browser, c.bar.hide_in_apps)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.modules.win_e, c.bar.reserve_space, c.bar.hide, c.bar.hide_in_browser, c.bar.hide_in_apps)
         };
         if g(&was) != g(&now) {
             self.take_over();
@@ -2199,10 +2320,19 @@ impl App {
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
         }
+        if (was.modules.show_hidden, was.modules.newest, was.modules.fd) != (now.modules.show_hidden, now.modules.newest, now.modules.fd) && self.panel() == Some(&What::Files) {
+            self.queue_files(0);
+        }
+        if was.modules.folders != now.modules.folders {
+            self.folder_setting();
+        }
+        if was.modules != now.modules || was.look != now.look {
+            self.later(Tick::FileTheme, 200);
+        }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
         }
-        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
+        if was.bar.files_button != now.bar.files_button || was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;
@@ -2239,6 +2369,13 @@ impl App {
     }
     fn leave(&mut self) {
         self.mouse_watch = None;
+        win::accept_folders(None);
+        if self.st.cfg.modules.folders && !self.run.trial && !self.run.hands_off {
+            if let Ok(exe) = std::env::current_exe() {
+                crate::folder_default::disable(&exe);
+            }
+        }
+        self.leave_files();
         self.screen_time();
         self.save();
         audio::stop_listening();
@@ -2324,6 +2461,7 @@ fn win_panels_over_fullscreen() -> Result<()> {
     }
     let m = a.screens[0].m.clone();
     a.st.cfg.look.glass = Glass::Widgets;
+    a.st.cfg.look.edge_lens = true;
     a.st.cfg.look.request_borderless = false;
     a.st.cfg.bar.hide_in_apps = true;
     a.st.look.transparency = true;
@@ -2337,6 +2475,130 @@ fn win_panels_over_fullscreen() -> Result<()> {
     a.settle();
     let status = Slot::Bar(Island::Status);
     assert!(a.screens[0].surface(status).unwrap().glass.gpu_ready());
+    assert!(a.painted);
+    let visual = a.screens[0].show;
+    let input = a.screens[0].input;
+    let visible = |h| unsafe { IsWindowVisible(util::hwnd(h)).as_bool() };
+    win::visible(visual, false);
+    win::visible(input, false);
+    assert!(!visible(visual) && !visible(input));
+    a.tick(Tick::Health);
+    assert!(visible(visual) && visible(input));
+    assert!(!a.protected, "trial must never hide Explorer");
+    a.screens[0].side = Side::Gone;
+    win::visible(visual, false);
+    a.tick(Tick::Health);
+    assert!(!visible(visual), "respect intentional auto-hide");
+    a.game = true;
+    win::visible(input, false);
+    a.tick(Tick::Health);
+    assert!(!visible(visual) && !visible(input), "no game overlay");
+    a.game = false;
+    a.screens[0].side = Side::Here;
+    a.tick(Tick::Health);
+    assert!(visible(visual) && visible(input));
+    println!("Hidden visual/input recovered, trial, auto-hide and game respected");
+
+    if let Some(dir) = std::env::var_os("SMOOTH_FILES_FIXTURE") {
+        use crate::files::{Action, Place};
+        a.st.files.place = Place::Folder(dir.into());
+        let original_edge = a.st.cfg.bar.edge;
+        let await_files = |a: &mut App| {
+            let since = Instant::now();
+            a.cancel(Tick::Browse);
+            a.tick(Tick::Browse);
+            while a.st.files.busy && since.elapsed() < Duration::from_secs(8) {
+                if let Ok(Msg::FilePanel(reply)) = a.rx.recv_timeout(Duration::from_millis(50)) {
+                    a.message(Msg::FilePanel(reply));
+                }
+            }
+            assert!(!a.st.files.busy && a.st.files.error.is_none(), "{:?}", a.st.files.error);
+            a.settle();
+        };
+        let monitor = a.screens[0].m.id;
+        for edge in [smooth_core::config::Edge::Top, smooth_core::config::Edge::Bottom] {
+            a.st.cfg.bar.edge = edge;
+            a.dirty = topic::ALL;
+            a.settle();
+            let bar = a.screens[0].surface(Slot::Bar(Island::Apps)).unwrap();
+            let button = bar.page.out.spots.iter().find(|s| matches!(s.act, Act::Files(crate::files::Action::Launch))).unwrap();
+            let click = crate::acts::At { monitor, slot: Slot::Bar(Island::Apps), from: button.r.offset(bar.rect.x, bar.rect.y), x: 0., y: 0. };
+            let (left, right) = (button.act.clone(), button.alt.clone());
+            a.act(right, click);
+            a.settle();
+            assert_eq!(a.panel(), Some(&What::Settings(Page::Modules)));
+            assert!(a.screens[0].surface(Slot::Sheet).unwrap().glass.gpu_ready());
+            a.close(true);
+            a.settle();
+            assert!(matches!(left, Act::Files(Action::Launch)));
+            a.act(Act::Open(What::Files), click);
+            await_files(&mut a);
+            assert_eq!(a.panel(), Some(&What::Files));
+            assert_eq!(a.st.field, Some(Field::Filename));
+            let pop = a.screens[0].surface(Slot::Pop).unwrap();
+            assert!(pop.glass.gpu_ready());
+            let wide = pop.rect.w;
+            a.set(|c| c.modules.wide = false);
+            a.settle();
+            let compact = a.screens[0].surface(Slot::Pop).unwrap().rect.w;
+            assert!(compact <= 560.0 && compact <= wide);
+            assert!(a.unsaved.config && a.defer_auto_install());
+            a.cancel(Tick::Save);
+            a.save();
+            assert!(!a.unsaved.config);
+            assert!(!Config::load(&file("config.toml")).modules.wide);
+            a.set(|c| c.modules.wide = true);
+            a.settle();
+            assert_eq!(a.screens[0].surface(Slot::Pop).unwrap().rect.w, wide);
+            println!("Files {:?} GPU ready, widths {wide} / {compact}", edge);
+            let root = a.st.files.path.clone();
+            let child = root.join("Папка 1");
+            a.file_action(Action::Visit(Place::Folder(child.clone())));
+            await_files(&mut a);
+            for (forward, expected) in [(false, &root), (true, &child), (false, &root)] {
+                a.file_action(Action::History(forward));
+                await_files(&mut a);
+                assert_eq!(&a.st.files.path, expected);
+            }
+            a.set(|c| c.modules.fd = false);
+            a.st.drafts.insert(Field::Filename, TextBox::new("отчет"));
+            a.edited(Field::Filename);
+            await_files(&mut a);
+            assert!(a.st.files.listing.rows.is_empty());
+            a.set(|c| c.modules.fd = true);
+            a.st.drafts.insert(Field::Filename, TextBox::new("отчет"));
+            a.edited(Field::Filename);
+            assert!(a.waiting(Tick::Browse));
+            await_files(&mut a);
+            assert_eq!(a.st.files.listing.rows.len(), 1);
+            let hit = a.st.files.listing.rows[0].path.clone();
+            a.file_action(Action::Inspect(hit.clone()));
+            a.settle();
+            assert_eq!(a.st.files.selected, Some(hit));
+            a.set(|c| c.modules.dust = false);
+            a.file_action(Action::Usage);
+            assert!(!a.st.files.usage && !a.st.files.busy);
+            a.set(|c| c.modules.dust = true);
+            a.file_action(Action::Usage);
+            assert!(a.st.files.selected.is_none());
+            await_files(&mut a);
+            assert!(a.st.files.listing.total.is_some());
+            a.file_action(Action::Refresh);
+            a.close(true);
+            assert!(!a.waiting(Tick::Browse));
+            assert!(!a.st.files.busy && a.st.files.listing.rows.is_empty());
+            a.settle();
+            println!("Files {:?} opened, searched, measured and closed", edge);
+        }
+        a.st.cfg.bar.edge = original_edge;
+        a.dirty |= topic::ALL;
+        a.settle();
+        // Changes to the file tools postpone updates until the profile is saved.
+        assert!(a.unsaved.config && a.defer_auto_install());
+        a.cancel(Tick::Save);
+        a.save();
+        assert_eq!(Config::load(&file("config.toml")).modules, a.st.cfg.modules);
+    }
 
     assert!(!a.defer_auto_install());
     a.covered.push(m.id);
@@ -2374,6 +2636,46 @@ fn win_panels_over_fullscreen() -> Result<()> {
     assert!(!a.defer_auto_install());
     assert_eq!(a.screens[0].side, Side::Here);
     assert!(a.screens[0].surface(status).unwrap().glass.gpu_ready());
+    // Win+E must start the packaged tabbed manager. The compact panel is a
+    // separate action in Module settings. Only close this test's own window.
+    a.st.cfg.modules.win_e = true;
+    a.game = false;
+    a.key(keys::Key::Files);
+    a.settle();
+    assert!(a.panel().is_none());
+    {
+        use windows::core::{w, PCWSTR};
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetDlgItem, IsWindow, PostMessageW, WM_CLOSE};
+        let owned = util::data_dir().join("modules/rexplorer").to_string_lossy().to_lowercase();
+        let start = Instant::now();
+        let manager = loop {
+            let mut last = None;
+            let mut found = None;
+            while let Ok(h) = unsafe { FindWindowExW(None, last, w!("RexplorerMain"), PCWSTR::null()) } {
+                last = Some(h);
+                let path = util::process_path(smooth_platform::wins::pid(h)).unwrap_or_default().to_lowercase();
+                if std::path::Path::new(&path).starts_with(&owned) && path.ends_with("rexplorer.exe") && [102, 110, 109].iter().all(|n| unsafe { GetDlgItem(Some(h), *n).is_ok() }) {
+                    found = Some(h);
+                    break;
+                }
+            }
+            if let Some(h) = found {
+                break h;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "missing Liquid file manager, tabs, search or sidebar");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        eprintln!("Win+E opened the embedded rexplorer with tabs, search and sidebar");
+        unsafe {
+            PostMessageW(Some(manager), WM_CLOSE, WPARAM(0), LPARAM(0))?;
+        }
+        let start = Instant::now();
+        while unsafe { IsWindow(Some(manager)).as_bool() } {
+            assert!(start.elapsed() < Duration::from_secs(6), "manager did not close");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
     a.leave();
     Ok(())
 }

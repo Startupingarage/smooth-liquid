@@ -1,4 +1,4 @@
-// Smooth Liquid. Added by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Added by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Native first-launch choices for the single-file distribution.
 use crate::install;
 use smooth_core::i18n::{polish, russian};
@@ -21,9 +21,9 @@ fn local(ru: &'static str, pl: &'static str, en: &'static str) -> &'static str {
 
 fn strings() -> [HSTRING; 4] {
     [
-        local("Панель для Windows 11", "Pasek dla Windows 11", "A taskbar for Windows 11"),
+        local("Панель и rexplorer для Windows 11", "Pasek dla Windows 11", "A taskbar for Windows 11"),
         local(
-            "Стекло показывает окна под панелью. Изображение обрабатывается на этом компьютере. Windows может запросить разрешение на захват без рамки.",
+            "Включены rexplorer, поиск fd и анализ места dust. Стекло обрабатывается на этом компьютере. Windows может запросить разрешение на захват без рамки.",
             "Szkło pokazuje okna pod paskiem. Obraz jest przetwarzany na tym komputerze. Windows może zapytać o zgodę na przechwytywanie bez ramki.",
             "Glass shows the windows behind the bar. Images are processed on this PC. Windows may ask for permission to capture without a border.",
         ),
@@ -63,7 +63,7 @@ pub fn choose() -> Result<()> {
     }
     match button {
         INSTALL => install::install(true)?,
-        TRY => crate::run(true),
+        TRY => crate::run(true, false),
         _ => {}
     }
     Ok(())

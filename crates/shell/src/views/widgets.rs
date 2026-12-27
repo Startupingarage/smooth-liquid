@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! The panels that open above the smaller islands.
 use super::bar::*;
 use crate::state::*;
@@ -70,6 +70,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
     };
     match i {
         Island::Memory => {
+            if !matches!(st.review, crate::mem_review::Review::Summary) {
+                memory_review(ui, a);
+                return;
+            }
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
             title(ui, &mut a, tr("Memory"), &format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)));
@@ -162,6 +166,72 @@ pub fn draw(ui: &mut Ui, w: &What) {
     }
 }
 
+fn memory_review(ui: &mut Ui, mut a: Rect) {
+    use crate::mem_review::{Action, Review};
+    let (st, c) = (ui.st, ui.c);
+    let mut head = a.cut_top(30.);
+    ui.icon_button(head.cut_left(32.), g::BACK, tr("Back"), Act::Review(Action::Summary));
+    head.cut_left(6.);
+    ui.text(tr("Memory review"), head, 15., 600, c.text);
+    a.cut_top(8.);
+    let free = st.stats.mem_total.saturating_sub(st.stats.mem_used);
+    let mut card = a.cut_top(66.);
+    ui.card(card);
+    card = card.inset(12., 9.);
+    let enough = st.stats.mem_total > 0 && free >= st.stats.mem_total / 5;
+    let summary = format!("{} · {}", tr("Available RAM"), bytes(free));
+    ui.text(&summary, card.cut_top(25.), 16., 600, if enough { c.good } else { c.text });
+    ui.text(if enough { tr("No cleanup needed") } else { tr("Check your minimized windows") }, card, 12.5, 400, c.dim);
+    a.cut_top(13.);
+    match &st.review {
+        Review::Summary => {}
+        Review::Choose(items) => {
+            if items.is_empty() {
+                ui.empty(a, g::CHECK, tr("No suitable windows"), tr("Nothing will be closed"));
+                return;
+            }
+            ui.text(tr("Minimized · select one window"), a.cut_top(25.), 12.5, 600, c.dim);
+            for item in items {
+                if a.h < 46. {
+                    break;
+                }
+                let w = &item.window;
+                let r = a.cut_top(46.).inset(0., 1.);
+                let mut row = r.inset(4., 0.);
+                ui.picture(&IconRef::App(w.exe.clone()), row.cut_left(28.).center(24., 24.));
+                row.cut_left(10.);
+                ui.p.icon(g::RIGHT, row.cut_right(16.), 11., c.dim);
+                ui.right(&bytes(item.memory), row.cut_right(68.), 12.5, 600, c.text);
+                row.cut_right(5.);
+                ui.text(&st.app_name(&w.exe), row.cut_top(23.), 13.5, 600, c.text);
+                ui.text(&w.title, row, 11.5, 400, c.dim);
+                let spot = ui.spot(r, &w.title, 11., Act::Review(Action::Inspect(w.clone())));
+                spot.tip = Some(w.title.clone());
+            }
+        }
+        Review::Confirm(choice) => {
+            let w = &choice.window;
+            ui.text(tr("Close this window?"), a.cut_top(30.), 15., 600, c.text);
+            let mut item = a.cut_top(68.);
+            ui.card(item);
+            item = item.inset(12., 9.);
+            ui.text(&st.app_name(&w.exe), item.cut_top(24.), 14., 600, c.text);
+            ui.text(&w.title, item, 12.5, 400, c.dim);
+            let mut buttons = a.cut_bottom(38.);
+            ui.button(buttons.cut_left(137.), None, tr("Cancel"), Kind::Normal, Act::Review(Action::Review));
+            buttons.cut_left(8.);
+            ui.button(buttons, None, tr("Close window"), Kind::Normal, Act::Review(Action::Request(w.clone())));
+            a.cut_top(14.);
+            ui.para(tr("Save your work first. Liquid only asks the window to close. The app may stay in the tray."), a, 13., c.dim);
+        }
+        Review::Result(sent) => {
+            ui.button(a.cut_bottom(38.), None, tr("Back to memory"), Kind::Normal, Act::Review(Action::Summary));
+            let (glyph, title, sub) = if *sent { (g::CHECK, tr("Close request sent"), tr("The app may stay in the tray")) } else { (g::INFO, tr("Window unavailable"), tr("Nothing will be closed")) };
+            ui.empty(a, glyph, title, sub);
+        }
+    }
+}
+
 fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
     let c = ui.c;
     let r = a.cut_top(80.0);
@@ -171,6 +241,8 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
     let ring = q.cut_left(56.0);
     ui.p.ring(ring.cx(), ring.cy(), 24.0, 6.0, v, load_color(&c, v), c.track);
     q.cut_left(16.0);
+    let review = q.cut_right(110.).center(110., 34.);
+    ui.button(review, None, tr("Review RAM"), Kind::Normal, Act::Review(crate::mem_review::Action::Review)).tip = Some(tr("Memory review").into());
     ui.text(&percent(v), rect(q.x, q.cy() - 25.0, q.w, 32.0), 26.0, 600, c.text);
     ui.text(what, rect(q.x, q.cy() + 7.0, q.w, 18.0), 12.5, 400, c.dim);
 }
@@ -189,12 +261,29 @@ fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
     let (st, c) = (ui.st, ui.c);
     ui.text(if memory { tr("Takes the most memory") } else { tr("Works the hardest") }, a.cut_top(28.0), 12.5, 600, c.dim);
     a.cut_top(6.0);
-    for p in st.top.iter().take(TOP) {
+    if !memory && st.top.is_empty() {
+        ui.text(tr("Measuring CPU usage…"), a.cut_top(38.0), 13., 400, c.dim);
+        return;
+    }
+    // Time not accounted for by the five largest processes also includes
+    // kernel work, inaccessible processes and jobs that already exited.
+    let count = if memory { TOP } else { TOP - 1 };
+    let mut shown = 0.0;
+    for p in st.top.iter().take(count) {
+        shown += p.cpu;
         let mut r = a.cut_top(38.0);
         ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(26.0).center(24.0, 24.0));
         r.cut_left(10.0);
         ui.right(&if memory { bytes(p.memory) } else { share(p.cpu) }, r.cut_right(74.0), 12.5, 600, c.text);
         ui.text(&st.app_name(&p.exe), r, 13.0, 400, c.text);
+    }
+    let rest = (st.stats.cpu - shown).max(0.0);
+    if !memory && rest >= 0.0005 {
+        let mut r = a.cut_top(38.0);
+        ui.p.icon(g::MORE, r.cut_left(26.), 16., c.dim);
+        r.cut_left(10.);
+        ui.right(&share(rest), r.cut_right(74.), 12.5, 600, c.text);
+        ui.text(tr("Other processes and system"), r, 12.5, 400, c.dim);
     }
 }
 

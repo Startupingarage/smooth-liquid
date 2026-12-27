@@ -52,6 +52,7 @@ pub enum Ev {
     Ending,
     /// Another instance was started with this request.
     Call(Call),
+    Folder(std::path::PathBuf),
     /// Files or text dragged over a window; `None` when it leaves.
     Drag(isize, Option<(i32, i32)>),
     Drop(isize, Vec<String>, Option<String>),
@@ -63,6 +64,7 @@ pub enum Ev {
 pub enum Call {
     Show = 1,
     Quit = 2,
+    Restore = 3,
 }
 
 thread_local! {
@@ -155,6 +157,36 @@ pub fn text_cursor(on: bool) {
     }
 }
 
+const FOLDER_TAG: usize = 0x4c465331;
+
+thread_local! {
+    static FOLDER_HOST: Cell<Option<isize>> = const { Cell::new(None) };
+}
+
+pub fn accept_folders(host: Option<isize>) {
+    FOLDER_HOST.set(host);
+}
+
+pub fn send_folder(name: &str) -> bool {
+    use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+    if !crate::folder_default::local(name) || name.len() > 32767 {
+        return false;
+    }
+    unsafe {
+        let Ok(host) = FindWindowW(HOST, &home()) else { return false };
+        let pid = smooth_platform::wins::pid(host);
+        let Some(program) = smooth_platform::util::process_path(pid) else { return false };
+        if !std::env::current_exe().is_ok_and(|p| p.to_string_lossy().eq_ignore_ascii_case(&program)) {
+            return false;
+        }
+        let _ = AllowSetForegroundWindow(pid);
+        let data = COPYDATASTRUCT { dwData: FOLDER_TAG, cbData: name.len() as u32, lpData: name.as_ptr() as _ };
+        let mut result = 0;
+        let sent = SendMessageTimeoutW(host, WM_COPYDATA, WPARAM(0), LPARAM(&data as *const _ as isize), SMTO_ABORTIFHUNG | SMTO_BLOCK, 800, Some(&mut result));
+        sent.0 != 0 && result == 1
+    }
+}
+
 fn call_message() -> u32 {
     unsafe { RegisterWindowMessageW(w!("SmoothLiquidShellCall")) }
 }
@@ -225,6 +257,19 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 // This is what gives the window the keyboard.
                 return DefWindowProcW(h, m, w, l);
             }
+            WM_COPYDATA if l.0 != 0 && FOLDER_HOST.get() == Some(me) => {
+                let info = &*(l.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT);
+                if info.dwData != FOLDER_TAG || info.lpData.is_null() || !(1..=32767).contains(&info.cbData) {
+                    return LRESULT(0);
+                }
+                let bytes = std::slice::from_raw_parts(info.lpData as *const u8, info.cbData as usize);
+                let Ok(name) = std::str::from_utf8(bytes) else { return LRESULT(0) };
+                if !crate::folder_default::local(name) {
+                    return LRESULT(0);
+                }
+                push(Ev::Folder(name.into()));
+                return LRESULT(1);
+            }
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
             WM_SETTINGCHANGE => push(Ev::Settings(w.0 as u32)),
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
@@ -258,7 +303,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             STRIP => push(Ev::Shell(4, 0)),
             _ if m == shell && shell != 0 => push(Ev::Shell(w.0 as u32, l.0)),
             _ if m == explorer && explorer != 0 => push(Ev::Explorer),
-            _ if m == call && call != 0 => push(Ev::Call(if w.0 == Call::Quit as usize { Call::Quit } else { Call::Show })),
+            _ if m == call && call != 0 => push(Ev::Call(match w.0 {
+                x if x == Call::Quit as usize => Call::Quit,
+                x if x == Call::Restore as usize => Call::Restore,
+                _ => Call::Show,
+            })),
             _ => return DefWindowProcW(h, m, w, l),
         }
         LRESULT(0)

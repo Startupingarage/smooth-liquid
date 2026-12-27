@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! The bar: the islands and the pill at rest.
 use crate::state::*;
 use crate::ui::*;
@@ -487,6 +487,17 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
     });
+    if st.cfg.bar.files_button {
+        f.add(SLOT, |ui, r| {
+            let (at, _) = app_rects(r, icon, st.cfg.bar.edge, 0.0);
+            let key = "liquid:files";
+            ui.out.sprites.push(Sprite { key: key.into(), r: at, draw: Drawn::Folder, magnify: true });
+            let s = ui.spot(r.center(38.0, 34.0), "rexplorer", 11.0, Act::Files(crate::files::Action::Launch));
+            s.alt = Act::Open(What::Settings(Page::Modules));
+            s.tip = Some("rexplorer".into());
+            s.pic = Some(key.into());
+        });
+    }
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {

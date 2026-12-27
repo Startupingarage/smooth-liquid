@@ -27,6 +27,7 @@ pub enum What {
     Island(Island),
     Home,
     Calendar,
+    Files,
     Start,
     Code,
     /// What was copied, to choose from.
@@ -78,6 +79,7 @@ pub enum Page {
     General,
     Look,
     Bar,
+    Modules,
     Home,
     Search,
     Alerts,
@@ -89,7 +91,8 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::Updates, Page::About];
+    pub const ALL: [Page; 13] =
+        [Page::General, Page::Look, Page::Bar, Page::Modules, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::Updates, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -103,6 +106,7 @@ pub enum Tab {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
+    Filename,
     Todo,
     Agenda,
     Timer,
@@ -146,6 +150,8 @@ pub type Change = Rc<dyn Fn(&mut Config)>;
 pub enum Act {
     None,
     Open(What),
+    Files(crate::files::Action),
+    Review(crate::mem_review::Action),
     Toggle(What),
     Close,
     App(String),
@@ -382,6 +388,7 @@ pub struct State {
     pub cpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
+    pub review: crate::mem_review::Review,
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
@@ -416,6 +423,7 @@ pub struct State {
     pub calendar_month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
+    pub files: crate::files::Drawer,
     pub results: Vec<Hit>,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
@@ -473,6 +481,7 @@ impl State {
             cpu: Default::default(),
             traffic: Default::default(),
             top: vec![],
+            review: Default::default(),
             notes: vec![],
             notes_denied: false,
             toast: None,
@@ -501,6 +510,7 @@ impl State {
             calendar_month: true,
             drafts: Default::default(),
             field: None,
+            files: Default::default(),
             results: vec![],
             clips: vec![],
             sort: Sort::All,

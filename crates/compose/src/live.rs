@@ -1,6 +1,8 @@
-// Smooth Liquid. Added by Startupingarage on 2026-12-26. See CHANGES.md.
-//! Monitor-local GPU scene. Window frames never leave D3D memory.
+// Smooth Liquid. Added by Startupingarage on 2026-12-27. See CHANGES.md.
+//! Monitor-local GPU scene. Only a finished lens can be read back by a GDI client.
 mod lens;
+mod material;
+pub use material::Material;
 mod region;
 use crate::{Bitmap, Gfx, Layer, Shape};
 use lens::Lens;
@@ -79,6 +81,11 @@ impl Stream {
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(dev, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size)?;
         let session = pool.CreateCaptureSession(&item)?;
         let borderless = permitted && session.SetIsBorderRequired(false).is_ok() && session.IsBorderRequired().is_ok_and(|required| !required);
+        if permitted && !borderless {
+            let _ = session.Close();
+            let _ = pool.Close();
+            return Err(E_FAIL.into());
+        }
         session.SetIsCursorCaptureEnabled(false)?;
         let _ = session.SetMinUpdateInterval(windows::Foundation::TimeSpan { Duration: 333333 });
         // Keep complete frames: when a menu grows, it can expose parts of
@@ -146,6 +153,8 @@ pub struct Live {
     renderer: Lens,
     base: Rc<Bitmap>,
     scene: ID3D11Texture2D,
+    pub desktop: bool,
+    pub revisions: u64,
     dirty: Vec<Area>,
     view: Option<Area>,
     pub copied_pixels: u64,
@@ -160,8 +169,13 @@ pub struct Live {
 }
 impl Live {
     pub fn new(gfx: &Gfx, base: Rc<Bitmap>, widgets: Option<(f32, bool)>, request_borderless: bool) -> Result<Self> {
+        Self::with_device(gfx.gpu(), gfx.generation(), base, widgets, request_borderless)
+    }
+    fn with_device(device: ID3D11Device, generation: u64, base: Rc<Bitmap>, widgets: Option<(f32, bool)>, request_borderless: bool) -> Result<Self> {
+        if base.w == 0 || base.h == 0 || base.w > 16384 || base.h > 16384 || base.bgra.len() != base.w as usize * base.h as usize * 4 {
+            return Err(E_FAIL.into());
+        }
         unsafe {
-            let device = gfx.gpu();
             let ctx = device.GetImmediateContext()?;
             let capture = CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)?.cast()?;
             let scene = texture(&device, base.w, base.h, D3D11_BIND_SHADER_RESOURCE.0 as _, Some(&base.bgra))?;
@@ -176,6 +190,8 @@ impl Live {
                 renderer,
                 base,
                 scene,
+                desktop: false,
+                revisions: 0,
                 request_borderless,
                 dirty: Vec::new(),
                 view: None,
@@ -187,9 +203,19 @@ impl Live {
                 frames: 0,
                 draws: 0,
                 errors: 0,
-                generation: gfx.generation(),
+                generation,
             })
         }
+    }
+    pub fn set_desktop(&mut self, plane: Rc<Bitmap>, icons: bool) {
+        if (plane.w, plane.h) != (self.base.w, self.base.h) || plane.bgra.len() != self.base.bgra.len() {
+            return;
+        }
+        self.base = plane;
+        self.desktop = icons;
+        self.revisions += 1;
+        // Recompose only the visible area. Keep all WGC sessions and frames.
+        self.view = None;
     }
     pub fn active(&self) -> usize {
         self.streams.len()
@@ -203,9 +229,9 @@ impl Live {
     }
     pub fn update(&mut self, sources: Vec<Source>, shapes: &[Shape], previous: &[Shape], scale: f32) -> Result<bool> {
         let access = if self.request_borderless { BORDER_ACCESS.load(Ordering::Acquire) } else { NOT_REQUESTED };
-        if access == PENDING && !sources.is_empty() {
-            return Ok(false);
-        }
+        // A pending or declined borderless request leaves a usable desktop lens.
+        // Never start a framed session while the user requested a clean desktop.
+        let sources = if self.request_borderless && access != Access::Allowed.0 { Vec::new() } else { sources };
         self.dirty.clear();
         let screen = Area::from_size(0, 0, self.base.w as i32, self.base.h as i32);
         let Some(view) = shapes.iter().map(|s| Area::for_shape(s, scale)).filter_map(|r| r.clip(screen)).reduce(Area::union) else {

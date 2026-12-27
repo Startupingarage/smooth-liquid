@@ -2,6 +2,7 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod files;
 pub mod home;
 pub mod menu;
 pub mod quick;
@@ -52,6 +53,7 @@ pub fn title(st: &State, w: &What) -> String {
     match w {
         What::Home => tr("Home").into(),
         What::Calendar => tr("Calendar").into(),
+        What::Files => "rexplorer".into(),
         What::Start => tr("Start").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
@@ -88,6 +90,7 @@ pub fn topics(w: &What) -> u32 {
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Calendar => CLOCK | AGENDA | VIEW | EDIT,
+        What::Files => EDIT | VIEW,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
@@ -147,6 +150,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Calendar => ("calendar".into(), String::new()),
+        What::Files => (format!("files-{}", st.cfg.modules.wide), st.files.serial.to_string()),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
@@ -163,6 +167,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
         What::Calendar => home::calendar_size(st, ctx),
+        What::Files => files::size(st, ctx),
         What::Start => start::size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
@@ -205,6 +210,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
         What::Calendar => home::draw_calendar(ui),
+        What::Files => files::draw(ui),
         What::Start => start::draw(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
@@ -232,6 +238,7 @@ pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),
         What::Calendar => home::calendar_body(ui),
+        What::Files => files::body(ui),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),
         What::Quick(q) => quick::body(ui, *q),
@@ -267,12 +274,110 @@ mod tests {
             calendar_follows_the_clock_without_covering_the_bar(&gfx, &mut st, ctx);
             calendar_week_month_and_plans_fit_independently_of_home(&gfx, &mut st, ctx);
             small_quick_controls_fit(&gfx, &mut st, ctx);
+            {
+                use crate::mem_review::{Action, Choice, Review};
+                let what = What::Widget(Island::Memory);
+                let choices: Vec<_> = (0..4)
+                    .map(|i| Choice {
+                        window: smooth_platform::wins::Win {
+                            hwnd: i + 10,
+                            pid: i as u32 + 10,
+                            title: format!("Sample {i}"),
+                            aumid: String::new(),
+                            exe: format!(r"D:\Test{i}.exe"),
+                            minimized: true,
+                            monitor: 1,
+                        },
+                        memory: 64 << 20,
+                    })
+                    .collect();
+                let summary = spots(&gfx, &st, ctx, &what);
+                assert!(summary.iter().any(|s| matches!(s.act, Act::Review(Action::Review))));
+                let selected = choices[3].clone();
+                st.review = Review::Choose(choices);
+                let list = spots(&gfx, &st, ctx, &what);
+                assert!(!list.iter().any(|s| matches!(s.act, Act::Review(Action::Request(_)) | Act::EndTask(_) | Act::EndProcess(_))));
+                assert_eq!(list.iter().filter(|s| matches!(s.act, Act::Review(Action::Inspect(_)))).count(), 4);
+                st.review = Review::Confirm(selected);
+                let confirmation = spots(&gfx, &st, ctx, &what);
+                let close = confirmation.iter().find(|s| matches!(s.act, Act::Review(Action::Request(_)))).unwrap();
+                // A double click on a row must not land on the confirmation.
+                assert!(list.iter().all(|s| s.r.bottom() < close.r.y));
+                st.review = Review::Summary;
+            }
+            for (w, h) in [(640., 360.), (432., 480.), (790., 510.), (1920., 1080.)] {
+                let ctx = Ctx { w, h, ..ctx };
+                let mut local = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+                local.files.path = r"C:\Test".into();
+                for i in 0..96 {
+                    local.files.listing.rows.push(crate::files::Row { path: local.files.path.join(format!("item {i}")), directory: i % 2 == 0, bytes: Some(1024) });
+                }
+                let popup = What::Menu(Menu::File(local.files.listing.rows[0].path.to_string_lossy().into_owned()));
+                assert!(spots(&gfx, &local, ctx, &popup).iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Visit(_)))));
+                let page = What::Settings(Page::Modules);
+                let controls = spots(&gfx, &local, ctx, &page);
+                assert!(controls.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Launch))));
+                assert_eq!(controls.iter().filter(|s| matches!(s.act, Act::Open(What::Settings(_))) && matches!(s.role, Role::Radio(_))).count(), Page::ALL.len());
+                if w == 1920. {
+                    let expand = controls.iter().find(|s| s.label == tr("rexplorer settings")).unwrap();
+                    let Act::Set(disclose) = &expand.act else { panic!("no disclosure") };
+                    disclose(&mut local.cfg);
+                    let collapsed = spots(&gfx, &local, ctx, &page);
+                    assert!(collapsed.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Launch))));
+                    assert!(!collapsed.iter().any(|s| s.label == tr("Open with Win+E")));
+                    disclose(&mut local.cfg);
+                    // Visit the quick-panel section and verify the actual scrolled hit targets too.
+                    let middle = spots_at(&gfx, &local, ctx, &page, Some(325.));
+                    let end = spots_at(&gfx, &local, ctx, &page, Some(f32::MAX));
+                    let controls: Vec<_> = controls.iter().chain(&middle).chain(&end).collect();
+                    assert!(controls.iter().any(|s| matches!(s.act, Act::Open(What::Files))));
+                    for label in ["Search subfolders", "Folder sizes", "Window from preview", "Compact view", "Open with Win+E", "Default for local folders"] {
+                        let spot = controls.iter().find(|s| s.label == tr(label)).unwrap_or_else(|| panic!("missing {label}"));
+                        let Act::Set(set) = &spot.act else { panic!("no setter for {label}") };
+                        set(&mut local.cfg);
+                    }
+                    let m = &local.cfg.modules;
+                    assert!(!m.wide && !m.fd && !m.dust && !m.rexplorer && m.win_e && m.folders);
+                    let disabled = spots(&gfx, &local, ctx, &What::Files);
+                    assert!(!disabled.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Usage))));
+                    assert!(disabled.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Window)) && s.label == tr("File Explorer")));
+                    local.cfg.modules = Default::default();
+                }
+                for usage in [false, true] {
+                    local.files.usage = usage;
+                    local.files.listing.total = usage.then_some(1024 * 96);
+                    let controls = spots(&gfx, &local, ctx, &What::Files);
+                    assert!(controls.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Window))));
+                    assert_eq!(controls.iter().any(|s| matches!(s.act, Act::Field(Field::Filename))), !usage);
+                    for (i, a) in controls.iter().enumerate() {
+                        for b in &controls[..i] {
+                            let (r, s) = (a.r, b.r);
+                            assert!(r.right() <= s.x || s.right() <= r.x || r.bottom() <= s.y || s.bottom() <= r.y, "{} overlaps {}", a.label, b.label);
+                        }
+                    }
+                }
+                local.files.usage = false;
+                local.files.listing.total = None;
+                local.files.selected = Some(local.files.listing.rows[1].path.clone());
+                let selected = spots(&gfx, &local, ctx, &What::Files);
+                assert!(selected.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Select(_)))));
+                assert!(selected.iter().any(|s| matches!(s.act, Act::Url(_))));
+                for on in [true, false] {
+                    local.cfg.bar.files_button = on;
+                    let buttons = spots(&gfx, &local, ctx, &What::Island(Island::Apps));
+                    assert_eq!(buttons.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Launch))), on);
+                }
+            }
             gfx.compositor.Close().unwrap();
         }
         unsafe { RoUninitialize() };
     }
 
     fn spots(gfx: &Gfx, st: &State, ctx: Ctx, what: &What) -> Vec<Spot> {
+        spots_at(gfx, st, ctx, what, None)
+    }
+
+    fn spots_at(gfx: &Gfx, st: &State, ctx: Ctx, what: &What, position: Option<f32>) -> Vec<Spot> {
         let (w, h) = size(st, &gfx.shared, ctx, what);
         let mut spots = vec![];
         gfx.offscreen(w.ceil() as u32, h.ceil() as u32, 1.0, |p| {
@@ -284,7 +389,7 @@ mod tests {
                 for s in &spots {
                     assert!(s.r.bottom() <= view.y || s.r.y >= view.bottom() || s.r.right() <= view.x || s.r.x >= view.right(), "{} overlaps scroll area", s.label);
                 }
-                let scroll = ui.out.body_start.unwrap_or(0.0).clamp(0.0, (total - view.h).max(0.0));
+                let scroll = position.or(ui.out.body_start).unwrap_or(0.0).clamp(0.0, (total - view.h).max(0.0));
                 let mut first_tray_icon = true;
                 ui.p.inner(smooth_core::rect(view.x, view.y - scroll, view.w, total), |p| {
                     let mut inner = Ui::new(p, st, ctx);

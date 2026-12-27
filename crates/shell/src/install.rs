@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Everything written outside the data folder: starting with Windows, the installed copy, and
 //! the connection to Claude Code. All of it belongs to the current user and can be undone.
 use crate::win::{call, Call};
@@ -36,10 +36,20 @@ pub fn autostart() -> bool {
     let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
     !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some()
 }
+pub fn login_command(path: &Path) -> String {
+    format!("\"{}\" --login", path.display())
+}
+
+/// The optional early logon trigger and Run must obey the same user switch.
+/// Do not start a stale installation after a move, rollback or uninstall.
+pub fn login_enabled() -> bool {
+    autostart() && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|s| s.eq_ignore_ascii_case(&login_command(&exe())))
+}
+
 pub fn set_autostart(on: bool) -> Done {
     util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     if on {
-        util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()))
+        util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &login_command(&exe()))
     } else {
         util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
         Ok(())
@@ -96,13 +106,20 @@ fn stop(file: &Path) -> Done {
 
 /// Copy this program to the user's programs, with a shortcut and an entry in Installed apps.
 pub fn install(launch: bool) -> Done {
+    install_from(exe(), launch)
+}
+
+fn install_from(from: PathBuf, launch: bool) -> Done {
     // Shortcuts are written by a COM object.
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
-    let (from, to) = (exe(), home().join("smooth.exe"));
+    let to = home().join("smooth.exe");
     if !home().is_absolute() || !shortcut().is_absolute() {
         return Err(wrong("Windows user profile unavailable"));
     }
     if from != to {
+        if crate::setup::other_shell() && !crate::win::there() && std::env::var_os("SMOOTH_TEST").is_none() {
+            return Err(wrong(tr("Smooth is still running")));
+        }
         std::fs::create_dir_all(home()).map_err(wrong)?;
         stop(&to)?;
         put_program(&from, &to)?;
@@ -129,7 +146,7 @@ pub fn install(launch: bool) -> Done {
     if from != to {
         // From now on Windows starts the installed copy, not the downloaded one.
         if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some() {
-            util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{path}\""))?;
+            util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &login_command(&to))?;
         }
         if launch {
             Command::new(&to).current_dir(home()).spawn().map_err(wrong)?;
@@ -163,6 +180,9 @@ fn write_notices() -> Done {
 }
 
 fn unregister(to: &Path) -> Done {
+    if !crate::folder_default::disable(to) {
+        return Err(wrong(tr("Could not change the default file manager")));
+    }
     for (name, bytes) in LEGAL {
         let path = home().join(name);
         if std::fs::read(&path).is_ok_and(|content| content == bytes) {
@@ -376,6 +396,7 @@ mod tests {
             .env("APPDATA", root.join("Roaming"))
             .env("CLAUDE_CONFIG_DIR", root.join("no-integration"))
             .env_remove("SMOOTH_LIQUID_HOME")
+            .env("SMOOTH_TEST", "1")
             .current_dir(&root)
             .status()
             .unwrap();
@@ -399,13 +420,23 @@ mod tests {
             RegOverridePredefKey(HKEY_CURRENT_USER, Some(key)).ok().unwrap();
         }
         let app = home().join("smooth.exe");
-        let from = std::fs::read(exe()).unwrap();
+        let release = std::env::var_os("SMOOTH_QA_RELEASE").map(PathBuf::from);
+        let binary = release.clone().unwrap_or_else(exe);
+        let from = std::fs::read(&binary).unwrap();
         let entry = |k| util::reg_text(HKEY_CURRENT_USER, REMOVE, k);
         assert!(entry("DisplayName").is_none());
         assert!(!installed());
-        install(false).unwrap();
+        install_from(binary.clone(), false).unwrap();
         assert_eq!(std::fs::read(&app).unwrap(), from);
         assert!(shortcut().is_file());
+        if release.is_some() {
+            use std::os::windows::process::CommandExt;
+            let status =
+                Command::new(&app).arg("--verify-modules").creation_flags(0x08000000).env("PATH", std::env::var_os("SystemRoot").map(PathBuf::from).unwrap().join("System32")).status().unwrap();
+            assert!(status.success(), "installed build failed with {status:?}");
+            assert!(util::data_dir().join("modules/rexplorer").is_dir());
+            println!("Fresh install verified from the release, no tools on PATH");
+        }
         assert!(LEGAL.iter().all(|(name, data)| std::fs::read(home().join(name)).unwrap() == *data));
         assert_eq!(entry("DisplayName").as_deref(), Some(APP));
         assert_eq!(entry("DisplayVersion").as_deref(), Some(env!("CARGO_PKG_VERSION")));
@@ -419,10 +450,12 @@ mod tests {
         let other_profile = util::data_dir().parent().unwrap().join("Smooth/config.toml");
         write_atomic(&other_profile, b"original").unwrap();
         set_autostart(true).unwrap();
-        install(false).unwrap();
-        assert_eq!(util::reg_text(HKEY_CURRENT_USER, RUN, APP), Some(format!("\"{}\"", app.display())));
+        install_from(binary.clone(), false).unwrap();
+        assert_eq!(util::reg_text(HKEY_CURRENT_USER, RUN, APP), Some(login_command(&app)));
         assert_eq!(std::fs::read(&app).unwrap(), from);
+        crate::folder_default::exercise(&app);
         unregister(&app).unwrap();
+        assert!(util::reg_bytes(HKEY_CURRENT_USER, r"Software\Classes\Directory\shell", "").is_none());
         assert!(!shortcut().exists());
         assert!(LEGAL.iter().all(|(name, _)| !home().join(name).exists()));
         assert!(entry("DisplayName").is_none() && !autostart());

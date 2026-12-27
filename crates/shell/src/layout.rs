@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Where the islands of one screen go.
 use crate::state::State;
 use crate::ui::Ctx;
@@ -35,7 +35,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         let left = items.iter().find(|i| i.kind == Island::Pill).map_or(0., |i| i.w + GAP);
         let limit = ctx.w - 2. * MARGIN;
         let balanced = limit - 2. * left.max(others - left);
-        let least = 10.0 + bar::SLOT;
+        let least = 10.0 + bar::SLOT * if st.cfg.bar.files_button { 2.0 } else { 1.0 };
         let room = if balanced >= least + bar::SLOT * (n.min(4) as f32 + 1.) { balanced } else { limit - others };
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {

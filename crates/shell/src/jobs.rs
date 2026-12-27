@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
@@ -21,10 +21,13 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
+pub mod desktop;
 pub mod wallpaper;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    FilePanel(crate::files::Reply),
+    FileWindowFailed,
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
@@ -69,6 +72,7 @@ pub enum Msg {
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels, Pixels)>),
+    Desktop(u64, os::desktop::Layers),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -209,7 +213,7 @@ pub fn stats(link: &Link) -> Sender<Option<bool>> {
                 top = t;
             }
             let now = s.sample();
-            link.send(Msg::Stats(now, top.map(|m| s.top(6, m))));
+            link.send(Msg::Stats(now, top.map(|m| s.top(if m { 32 } else { 6 }, m))));
         }
     });
     tx

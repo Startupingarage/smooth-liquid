@@ -1,16 +1,19 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod acts;
 mod app;
 mod browser;
 mod clips;
 mod drop;
+mod files;
+mod folder_default;
 mod guard;
 mod icons;
 mod input;
 mod install;
 mod jobs;
 mod layout;
+mod mem_review;
 mod overlay;
 mod pick;
 mod render;
@@ -73,18 +76,40 @@ fn main() {
     smooth_core::i18n::set_language(util::system_look().polish, util::russian_ui());
     match first {
         "" if !install::installed() => end(setup::choose()),
-        "" | "--portable" | "--try" => run(first == "--try"),
+        "" | "--portable" | "--try" => run(first == "--try", false),
+        "--login" => {
+            if install::login_enabled() {
+                // A logon trigger may beat Explorer. Leave the normal Run entry
+                // as a fallback if the interactive shell is not up yet.
+                for _ in 0..80 {
+                    if !taskbar::explorer_bars().is_empty() {
+                        run(false, true);
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        }
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
                 eprintln!("{e}");
                 std::process::exit(1);
             }
         }
+        "--verify-modules" if std::env::var_os("SMOOTH_TEST_HIVE").is_some() => {
+            if files::verify_modules().is_err() {
+                std::process::exit(1);
+            }
+        }
+        "--folder" if args.len() == 2 => folder_default::request(arg(1)),
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
         taskbar::PLACE => taskbar::place(&args[1..]),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
-        "--restore" => taskbar::restore(),
+        "--restore" => {
+            let _ = win::call(win::Call::Restore);
+            taskbar::restore();
+        }
         "--quit" => {
             // Come back only when it is gone, so that whatever follows can start a new one.
             if let Some(pid) = win::call(win::Call::Quit) {
@@ -103,19 +128,28 @@ fn main() {
     }
 }
 
-fn run(trial: bool) {
-    if setup::other_shell() {
-        setup::conflict();
-        return;
-    }
+fn run(trial: bool, login: bool) {
     let since = Instant::now();
     while !guard::alone() {
+        // The second logon source must never open Settings or steal focus.
+        if login {
+            return;
+        }
         // The other copy may be about to end. Then this one takes its place.
         match win::call(win::Call::Show) {
             Some(pid) if !guard::ended(pid, Duration::from_millis(1500)) => return,
             _ if since.elapsed() > Duration::from_secs(5) => return,
             _ => std::thread::sleep(Duration::from_millis(50)),
         }
+    }
+    if setup::other_shell() && !win::there() && std::env::var_os("SMOOTH_TEST").is_none() {
+        if !login {
+            setup::conflict();
+        }
+        return;
+    }
+    if login && !install::login_enabled() {
+        return;
     }
     let var = |k: &str| std::env::var(k).ok();
     let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));

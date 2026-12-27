@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
@@ -54,6 +54,8 @@ impl App {
                     self.open(w, Some(at.monitor), from)
                 }
             }
+            Act::Files(action) => self.file_action(action),
+            Act::Review(action) => self.review_memory(action),
             Act::Close => self.close(true),
 
             Act::App(id) => self.app(&id, at.monitor),
@@ -351,6 +353,7 @@ impl App {
                     util::open(&u);
                 });
             }
+            Act::Reveal(p) if self.panel() == Some(&What::Files) => self.file_action(crate::files::Action::Select(p.into())),
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);
@@ -510,6 +513,11 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
+            Field::Filename => {
+                if let Some(first) = self.st.files.listing.rows.first() {
+                    self.act(crate::views::files::row_action(first), self.keyboard());
+                }
+            }
             Field::Search | Field::Filter | Field::Clips => {}
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();

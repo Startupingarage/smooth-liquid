@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! A second, tiny process that waits for the first one to end. However that happens, the
 //! Windows taskbar comes back.
 use smooth_platform::{taskbar, util};
@@ -27,6 +27,51 @@ pub fn detach(pid: u32) {
     spawn("--watch", pid);
 }
 
+// Only the watcher keeps this event open. If it never starts or dies, the UI
+// cannot accidentally claim Explorer's taskbar without a working safety net.
+fn event_name(pid: u32) -> HSTRING {
+    HSTRING::from(format!("Local\\SmoothLiquidPublic-UI-{pid}"))
+}
+
+pub fn pulse() -> bool {
+    signal(std::process::id())
+}
+
+fn signal(pid: u32) -> bool {
+    unsafe {
+        let Ok(event) = OpenEventW(EVENT_MODIFY_STATE, false, &event_name(pid)) else { return false };
+        let ok = SetEvent(event).is_ok();
+        let _ = CloseHandle(event);
+        ok
+    }
+}
+
+// One small record about the last fault. No titles, paths or per-frame logging.
+pub fn record(reason: &str) {
+    let _ = std::fs::write(util::data_dir().join("panel-health.txt"), format!("{} {} {}\n", util::now(), env!("CARGO_PKG_VERSION"), reason));
+}
+
+fn monitor(process: HANDLE, event: HANDLE, timeout_ms: u32, mut rescue: impl FnMut()) {
+    let mut silent = false;
+    loop {
+        let result = unsafe { WaitForMultipleObjects(&[process, event], false, timeout_ms) };
+        if result == WAIT_OBJECT_0 {
+            return;
+        } else if result.0 == WAIT_OBJECT_0.0 + 1 {
+            silent = false;
+        } else if result == WAIT_TIMEOUT {
+            if !silent {
+                rescue();
+                silent = true;
+            }
+        } else {
+            // Drop the event before falling back to an exit-only wait.
+            rescue();
+            return;
+        }
+    }
+}
+
 /// The guard itself.
 pub fn watch(pid: u32) {
     let code = unsafe {
@@ -36,7 +81,16 @@ pub fn watch(pid: u32) {
         // Holds almost nothing in memory while it waits.
         let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
         let started = util::now();
-        WaitForSingleObject(p, INFINITE);
+        if let Ok(event) = CreateEventW(None, false, false, &event_name(pid)) {
+            monitor(p, event, 15_000, || {
+                if taskbar::hidden() {
+                    record("ui-timeout");
+                    taskbar::give_back(Duration::ZERO);
+                }
+            });
+            let _ = CloseHandle(event);
+        }
+        let _ = WaitForSingleObject(p, INFINITE);
         let mut code = 0;
         let _ = GetExitCodeProcess(p, &mut code);
         let _ = CloseHandle(p);
@@ -45,6 +99,11 @@ pub fn watch(pid: u32) {
     // The next copy may be there already. It looks after the taskbar itself.
     if !running() {
         taskbar::restore();
+        if std::env::var_os("SMOOTH_TEST").is_none() {
+            if let Ok(exe) = std::env::current_exe() {
+                crate::folder_default::disable(&exe);
+            }
+        }
     }
     let second = Duration::from_secs(1);
     std::thread::sleep(second * 2);
@@ -99,5 +158,37 @@ pub fn ended(pid: u32, time: Duration) -> bool {
         let gone = WaitForSingleObject(p, time.as_millis() as u32) == WAIT_OBJECT_0;
         let _ = CloseHandle(p);
         gone
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    #[test]
+    fn stalled_ui_rescues_once_then_rearms_and_exits() {
+        // Use our own events, never the interactive taskbar.
+        let pid = std::process::id();
+        let (ready, wait) = channel();
+        let (rescue, seen) = channel();
+        let exit = unsafe { CreateEventW(None, true, false, None).unwrap() };
+        let raw = exit.0 as usize;
+        let worker = std::thread::spawn(move || unsafe {
+            let beat = CreateEventW(None, false, false, &event_name(pid)).unwrap();
+            ready.send(()).unwrap();
+            monitor(HANDLE(raw as _), beat, 120, || rescue.send(()).unwrap());
+            CloseHandle(beat).unwrap();
+        });
+        wait.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert!(signal(pid));
+        seen.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert!(seen.recv_timeout(Duration::from_millis(260)).is_err());
+        assert!(signal(pid));
+        seen.recv_timeout(Duration::from_secs(3)).unwrap();
+        unsafe { SetEvent(exit).unwrap() };
+        worker.join().unwrap();
+        unsafe { CloseHandle(exit).unwrap() };
+        assert!(!signal(pid));
     }
 }

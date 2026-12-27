@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
@@ -709,6 +709,7 @@ impl App {
     fn home_field(&self) -> Option<Field> {
         match self.panel()? {
             What::Start => Some(Field::Search),
+            What::Files if !self.st.files.usage && self.st.files.place != crate::files::Place::Drives => Some(Field::Filename),
             What::Clips => Some(Field::Clips),
             _ => None,
         }
@@ -791,6 +792,7 @@ impl App {
             }
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
+            Field::Filename => self.queue_files(300),
             Field::Clips => self.first_clip(),
             _ => {}
         }
@@ -808,9 +810,13 @@ impl App {
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
+            VK_ESCAPE if self.panel() == Some(&What::Files) && self.st.files.selected.take().is_some() => {
+                self.dirty |= topic::VIEW;
+                return;
+            }
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Filename) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
@@ -824,6 +830,8 @@ impl App {
                 }
                 return;
             }
+            VK_LEFT | VK_RIGHT if !menu && win::held(VK_MENU) && self.panel() == Some(&What::Files) => return self.file_action(crate::files::Action::History(k == VK_RIGHT)),
+            VK_F5 if !menu && self.panel() == Some(&What::Files) => return self.file_action(crate::files::Action::Refresh),
             _ if self.clips_key(k, ctrl) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
@@ -836,6 +844,12 @@ impl App {
                 return;
             }
             VK_RETURN if self.focus.is_none() => {
+                if !menu && self.panel() == Some(&What::Files) {
+                    if let Some(selected) = &self.st.files.selected {
+                        let open = Act::Url(selected.to_string_lossy().into_owned());
+                        return self.act(open, self.keyboard());
+                    }
+                }
                 if searching {
                     let hit = self.st.results.get(self.st.selected).cloned();
                     if let Some(h) = hit {
@@ -1048,6 +1062,8 @@ impl App {
             }
             Key::Search => toggle(self, What::Start),
             Key::Clips => toggle(self, What::Clips),
+            Key::Files if self.st.cfg.modules.win_e && !self.game => self.rexplorer(None),
+            Key::Files => {}
             Key::Quick => toggle(self, What::Quick(Quick::Main)),
             Key::Tray => {
                 self.open(What::Quick(Quick::Main), Some(self.here()), None);

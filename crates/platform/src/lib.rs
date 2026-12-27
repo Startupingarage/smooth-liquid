@@ -1,3 +1,4 @@
+// Smooth Liquid. Added by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Everything the shell asks of Windows, one module per feature.
 //!
 //! Slow or blocking calls run on worker threads and report back through a `Post` closure.
@@ -6,6 +7,7 @@ pub mod agents;
 pub mod apps;
 pub mod audio;
 pub mod clipboard;
+pub mod desktop;
 pub mod files;
 pub mod image;
 pub mod keys;
@@ -14,6 +16,7 @@ pub mod net;
 pub mod notify;
 pub mod power;
 pub mod privacy;
+pub mod scan;
 pub mod sqlite;
 pub mod stats;
 pub mod taskbar;

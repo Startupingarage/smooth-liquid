@@ -94,6 +94,31 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
+        "ram-choose" | "ram-confirm" | "ram-empty" => {
+            use crate::mem_review::{Choice, Review};
+            let items: Vec<_> = ["Sketch view", "Photos", "Music", "Notes"]
+                .iter()
+                .enumerate()
+                .map(|(i, title)| Choice {
+                    window: os::wins::Win {
+                        hwnd: 100 + i as isize,
+                        pid: i as u32 + 11,
+                        title: title.to_string(),
+                        aumid: String::new(),
+                        exe: format!(r"C:\Demo\{title}.exe"),
+                        minimized: true,
+                        monitor: 1,
+                    },
+                    memory: (800 - i as u64 * 152) << 20,
+                })
+                .collect();
+            st.review = match name {
+                "ram-confirm" => Review::Confirm(items[0].clone()),
+                "ram-empty" => Review::Choose(vec![]),
+                _ => Review::Choose(items),
+            };
+            What::Widget(Island::Memory)
+        }
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
@@ -102,6 +127,41 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "notes" => {
             st.tab = Tab::Notes;
             What::Home
+        }
+        "files" | "files-usage" | "files-search" | "files-compact" | "files-selected" => {
+            st.cfg.modules.wide = name != "files-compact";
+            use crate::files::Row;
+            let d = &mut st.files;
+            let query = name == "files-search";
+            d.path = r"C:\Users\Demo\Downloads".into();
+            d.usage = name == "files-usage";
+            if !d.usage {
+                st.field = Some(Field::Filename);
+            }
+            if query {
+                st.drafts.insert(Field::Filename, TextBox::new("Liquid"));
+            }
+            for (file, dir, bytes) in [
+                ("Liquid Studio", true, 2_798_500_000),
+                ("Archive", true, 1_942_000_000),
+                ("Wallpapers", true, 986_120_000),
+                ("Experiments", true, 560_777_000),
+                ("Colors.png", false, 2_003_000),
+                ("Liquid.pdf", false, 1_920_000),
+                ("Readme.txt", false, 54_000),
+                ("Index.html", false, 1_250),
+            ] {
+                if !query || file.contains("Liquid") {
+                    d.listing.rows.push(Row { path: d.path.join(file), directory: dir, bytes: (!dir || d.usage).then_some(bytes) });
+                }
+            }
+            if name == "files-selected" {
+                d.selected = Some(d.path.join("Liquid.pdf"));
+            }
+            if d.usage {
+                d.listing.total = Some(d.listing.rows.iter().filter_map(|r| r.bytes).sum());
+            }
+            What::Files
         }
         "start" => What::Start,
         "search" => {
@@ -407,6 +467,10 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 
 /// One view the way the compositor would show it.
 pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
+    view_at(p, st, ctx, w, r, None)
+}
+
+fn view_at(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, time: Option<f32>) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
         let mut ui = Ui::new(p, st, ctx);
@@ -420,7 +484,8 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, c)) = out.wave {
             for i in 0..5 {
-                let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
+                let phase = time.map_or(1., |t| (t * 10. + i as f32 * 1.85).sin() * 0.32 + 0.68);
+                let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i] * phase;
                 p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
             }
         }
@@ -755,3 +820,6 @@ fn overview(gfx: &Gfx, st: &mut State, scale: f32, path: &std::path::Path) -> Re
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tour;

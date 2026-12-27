@@ -47,7 +47,7 @@ pub struct Cargo {
 
 /// Panels anchored to a button rather than the whole island.
 pub fn floats_above_bar(st: &State, w: &What) -> bool {
-    matches!(w, What::Start | What::Calendar) || (st.cfg.bar.floating_panels && panel_owner(w).is_some())
+    matches!(w, What::Start | What::Files | What::Calendar) || (st.cfg.bar.floating_panels && panel_owner(w).is_some())
 }
 
 /// Which island a panel grows out of, if it does.
@@ -62,7 +62,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Start => Some(Island::Apps),
+        What::Start | What::Files => Some(Island::Apps),
         What::Home | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => None,
@@ -468,6 +468,13 @@ impl Overlay {
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
                 What::Calendar => layout::above(st, cx.ctx, p.from, s, 10.0),
+                What::Files if views::files::wide(st, cx.ctx) => {
+                    let mut r = layout::middle(cx.ctx, s);
+                    let limit = layout::popover(st, cx.ctx, p.from, s);
+                    r.h = limit.h;
+                    r.y = if bottom { r.y.min(limit.y) } else { r.y.max(limit.y) };
+                    r
+                }
                 w if floats_above_bar(st, w) => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
@@ -833,6 +840,28 @@ impl Overlay {
         win::raise(self.show);
         win::raise(self.input);
     }
+    // A shell restart can hide one HWND while the internal Side is unchanged.
+    // Never reveal an intentionally hidden bar, including during a game.
+    pub fn reconcile(&mut self, game: bool) -> bool {
+        use smooth_platform::util::hwnd;
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow, IsWindowVisible};
+        let valid = |h| unsafe { IsWindow(Some(hwnd(h))).as_bool() };
+        if !valid(self.show) || !valid(self.input) || self.bar.is_empty() {
+            return false;
+        }
+        let visible = |h| unsafe { IsWindowVisible(hwnd(h)).as_bool() && !IsIconic(hwnd(h)).as_bool() };
+        if !game {
+            if !visible(self.input) {
+                win::visible(self.input, true);
+            }
+            if self.side != Side::Gone && !visible(self.show) {
+                self.wake();
+            }
+            return visible(self.input) && (self.side == Side::Gone || visible(self.show));
+        }
+        true
+    }
+
     /// Also rebuild the input region when switching between two hidden modes.
     pub fn keep_off(&mut self, st: &State, on: bool) {
         let passive = on || self.front.hides(&st.cfg.bar);
@@ -956,6 +985,16 @@ impl Overlay {
         Ok(())
     }
 
+    pub fn uses_desktop(&self) -> bool {
+        self.live.is_some()
+    }
+
+    pub fn set_desktop(&mut self, bitmap: Rc<Bitmap>, icons: bool) {
+        if let Some(live) = self.live.as_mut() {
+            live.set_desktop(bitmap, icons);
+        }
+    }
+
     pub fn gpu_tick(&mut self, st: &State, enabled: bool) -> bool {
         use smooth_compose::live::Source;
         use windows::Win32::{
@@ -1045,7 +1084,7 @@ impl Overlay {
                 *last = Instant::now();
                 let mut report = format!("{}x{} streams={} frames={} draws={} errors={}", self.m.w, self.m.h, live.active(), live.frames, live.draws, live.errors);
                 let (consent, no_border) = live.border_status();
-                report.push_str(&format!(" access={consent} borderless={no_border}"));
+                report.push_str(&format!(" access={consent} borderless={no_border} desktop={} revisions={}", live.desktop, live.revisions));
                 report.push_str(&format!(" copied_px={} skipped={}", live.copied_pixels, live.skipped_frames));
                 let lenses = self.bar.iter().map(|(_, s)| s).chain([&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten()).filter(|s| s.glass.uses_lens()).count();
                 report.push_str(&format!(" mode={mode:?} lenses={lenses}"));
@@ -1121,7 +1160,9 @@ impl Overlay {
         soon(self.fading_drags.iter().map(|f| f.1).min());
         if self.hide_at.is_some_and(|t| now >= t) {
             self.hide_at = None;
-            win::visible(self.show, false);
+            if self.side == Side::Gone {
+                win::visible(self.show, false);
+            }
         }
         soon(self.hide_at);
         if self.host_bounds != self.dock_bounds {

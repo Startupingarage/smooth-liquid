@@ -1,3 +1,4 @@
+// Smooth Liquid. Added by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Open windows: which there are, whose they are, and what can be done with them.
 use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
 use crate::Post;
@@ -51,7 +52,7 @@ fn class(h: HWND) -> String {
     let n = unsafe { GetClassNameW(h, &mut b) };
     String::from_utf16_lossy(&b[..n.max(0) as usize])
 }
-fn cloaked(h: HWND) -> bool {
+pub fn cloaked(h: HWND) -> bool {
     let mut v = 0u32;
     unsafe {
         let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut v as *mut _ as _, 4);
@@ -304,6 +305,28 @@ pub fn close(h: isize) {
         let _ = PostMessageW(Some(hwnd(h)), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
     }
 }
+/// Re-check an explicit, per-window choice immediately before asking the app
+/// to close. No privilege elevation, no timeout-to-kill, no process termination.
+pub fn request_reviewed_close(w: &Win) -> bool {
+    let h = hwnd(w.hwnd);
+    if w.pid <= 4
+        || w.pid == std::process::id()
+        || !w.minimized
+        || !exists(w.hwnd)
+        || w.hwnd == foreground()
+        || pid(h) != w.pid
+        || is_shell(w.pid)
+        || elevated(w.pid)
+        || hung(w.hwnd)
+        || title(w.hwnd) != w.title
+        || !on_taskbar(h)
+        || process_path(w.pid).as_deref() != Some(&w.exe)
+    {
+        return false;
+    }
+    unsafe { IsIconic(h).as_bool() && windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(h).as_bool() && pid(h) == w.pid && PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() }
+}
+
 pub fn hung(h: isize) -> bool {
     unsafe { IsHungAppWindow(hwnd(h)).as_bool() }
 }

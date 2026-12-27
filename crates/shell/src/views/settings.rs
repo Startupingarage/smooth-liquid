@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
 use super::welcome::mark;
@@ -23,6 +23,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
+        Page::Modules => (g::FOLDER, tr("Modules")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
@@ -38,12 +39,15 @@ fn page(p: Page) -> (char, &'static str) {
 pub fn draw(ui: &mut Ui, p: Page) {
     let c = ui.c;
     let mut a = ui.p.area();
-    let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
-    let mut top = nav.cut_top(46.0);
+    let rail = a.w < 700.;
+    let mut nav = a.cut_left(if rail { 60. } else { NAV }).inset(if rail { 9. } else { 12. }, if a.h < 400. { 6. } else { 14. });
+    let mut top = nav.cut_top(if a.h < 400. { 24. } else { 46. });
     top.cut_left(8.0);
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
     top.cut_left(10.0);
-    ui.text(smooth_core::APP, top, 15.0, 600, c.text);
+    if !rail {
+        ui.text(smooth_core::APP, top, 14.0, 600, c.text);
+    }
     nav.cut_top(6.0);
     let step = (nav.h / Page::ALL.len() as f32).min(40.0);
     for x in Page::ALL {
@@ -53,17 +57,23 @@ pub fn draw(ui: &mut Ui, p: Page) {
         if on {
             ui.out.ring = Some((r, 12.0));
         }
-        ui.spot(r, name, 12.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
+        let s = ui.spot(r, name, 12.0, Act::Open(What::Settings(x)));
+        s.role = Role::Radio(on);
+        if rail {
+            s.tip = Some(name.into());
+        }
         let mut q = r.inset(11.0, 0.0);
         ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
         q.cut_left(11.0);
-        ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
+        if !rail {
+            ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
+        }
         if x == Page::Updates && ui.st.update.newer().is_some() {
-            ui.p.circle(r.right() - 14.0, r.cy(), 3.5, c.accent);
+            ui.p.circle(r.right() - if rail { 5. } else { 14. }, r.cy(), 3.5, c.accent);
         }
     }
     ui.p.fill(rect(a.x, a.y + 16.0, 1.0, a.h - 32.0), 0.0, c.line);
-    let mut a = a.inset(26.0, 16.0);
+    let mut a = a.inset(if rail { 14. } else { 26. }, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
     ui.text(page(p).1, head, 20.0, 600, c.text);
@@ -189,6 +199,101 @@ pub fn island_name(i: Island) -> &'static str {
     }
 }
 
+/// All entry points operate on the same live settings as the bar and Files.
+fn modules(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    let c = l.ui.c;
+    let hero = l.a.cut_top(79.).inset(0., 3.);
+    if !l.dry {
+        l.ui.p.fill(hero, 18., c.accent.alpha(if c.dark { 0.12 } else { 0.16 }));
+        let mut line = hero.inset(15., 0.);
+        super::files::mark(l.ui.p, &c, line.cut_left(39.).center(34., 34.));
+        line.cut_left(9.);
+        let open = line.cut_right(100.);
+        l.ui.button(open.center(100., 34.), None, tr("Open"), Kind::Primary, Act::Files(crate::files::Action::Launch));
+        line.cut_right(8.);
+        let label = tr("rexplorer settings");
+        let s = l.ui.spot(line, label, 13., Act::Set(Rc::new(|cfg| cfg.modules.collapsed ^= true)));
+        s.tip = Some(label.into());
+        l.ui.p.icon(if cfg.modules.collapsed { g::DOWN } else { g::UP }, line.cut_right(28.), 13., c.dim);
+        let description = tr("Built into Liquid · fd and dust");
+        if l.ui.p.measure(description, 12., 400) <= line.w {
+            line.cut_top(13.);
+            l.ui.text("rexplorer", line.cut_top(24.), 16., 600, c.text);
+            l.ui.text(description, line.cut_top(21.), 12., 400, c.dim);
+        } else {
+            l.ui.text("rexplorer", line, 16., 600, c.text);
+        }
+    }
+    if cfg.modules.collapsed {
+        return;
+    }
+    l.toggle(tr("Files next to Start"), "", cfg.bar.files_button, |c| c.bar.files_button ^= true);
+    l.toggle(tr("Open with Win+E"), tr("While Liquid runs, Win+E opens rexplorer"), cfg.modules.win_e, |c| c.modules.win_e ^= true);
+
+    l.section(tr("File tools"));
+    for (glyph, name, sub, on, set) in [
+        (g::SEARCH, tr("Search subfolders"), tr("fd searches by name as you type"), cfg.modules.fd, (|c: &mut Config| c.modules.fd ^= true) as fn(&mut Config)),
+        (g::DISK, tr("Folder sizes"), tr("dust scans the current folder on request"), cfg.modules.dust, |c| c.modules.dust ^= true),
+    ] {
+        let w = (l.a.w - 136.).max(40.);
+        let lines = l.ui.p.shared().measure(sub, 12., 400, Some(w)).1;
+        let r = l.a.cut_top((lines + 47.).max(66.)).inset(0., 3.);
+        if l.dry {
+            continue;
+        }
+        l.ui.p.fill(r, ROW_RADIUS, c.card);
+        let mut q = r.inset(ROW_PAD, 0.);
+        let plate = q.cut_left(34.).center(34., 34.);
+        let ink = if on { c.accent } else { c.dim };
+        l.ui.p.fill(plate, 11., ink.alpha(0.13));
+        l.ui.p.icon(glyph, plate, 16., ink);
+        q.cut_left(12.);
+        q.cut_right(58.);
+        q.cut_top(10.);
+        l.ui.text(name, q.cut_top(20.), 13.5, 600, c.text);
+        l.ui.para(sub, q, 12., c.dim);
+        l.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, name, Act::Set(Rc::new(set)));
+        if let Some(s) = l.ui.out.spots.last_mut() {
+            s.detail = sub.into();
+        }
+    }
+
+    l.section(tr("Folder contents"));
+    l.toggle(tr("Default for local folders"), tr("While Liquid runs, open ordinary folders in rexplorer. Keep the Windows desktop and special folders."), cfg.modules.folders, |c| {
+        c.modules.folders ^= true
+    });
+    l.toggle(tr("Show hidden files"), tr("Protected system files stay hidden"), cfg.modules.show_hidden, |c| c.modules.show_hidden ^= true);
+    l.section(tr("Quick file panel"));
+    l.button(tr("Quick preview"), tr("A small panel for one folder"), tr("Show panel"), Act::Open(What::Files));
+    l.pick(
+        tr("File view"),
+        "",
+        picks!(cfg.modules.wide, modules.wide;
+        tr("Compact view") => false, tr("Wide view") => true),
+    );
+    l.toggle(tr("Newest first"), tr("Downloads always shows recent files first"), cfg.modules.newest, |c| c.modules.newest ^= true);
+    l.toggle(tr("Window from preview"), tr("Turn off to use Windows Explorer from the quick panel"), cfg.modules.rexplorer, |c| c.modules.rexplorer ^= true);
+    l.section(tr("Shared appearance"));
+    l.button(tr("Glass"), tr("Files and the bar share theme, tint and refraction"), tr("Appearance"), Act::Open(What::Settings(Page::Look)));
+    tint(l);
+    edge_refraction(l);
+}
+
+fn tint(l: &mut List) {
+    let width = ((l.a.w - 2. * ROW_PAD) * 0.42).min(230.);
+    if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), width) {
+        let r = rect(q.right() - width + 10., q.cy() - 15., width - 10., 30.);
+        l.ui.slider(r, (l.ui.st.cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
+    }
+}
+
+fn edge_refraction(l: &mut List) {
+    if l.ui.st.cfg.look.glass == Glass::Widgets && std::env::var_os("SMOOTH_NO_GPU").is_none() {
+        l.toggle(tr("Edge refraction"), tr("Curve the image at the edges of panels and pills"), l.ui.st.cfg.look.edge_lens, |c| c.look.edge_lens ^= true);
+    }
+}
+
 fn rows(l: &mut List, p: Page) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -214,18 +319,13 @@ fn rows(l: &mut List, p: Page) {
                 if wallpaper_only { tr("Wallpaper only for this session") } else { tr("Dock and Widgets use live window frames") },
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Dock") => Glass::Wallpaper, tr("Widgets") => Glass::Widgets, tr("Solid") => Glass::Solid),
             );
-            if cfg.look.glass == Glass::Widgets && !wallpaper_only {
-                l.toggle(tr("Edge refraction"), tr("Curve the image at the edges of panels and pills"), cfg.look.edge_lens, |c| c.look.edge_lens ^= true);
-            }
+            edge_refraction(l);
             if matches!(cfg.look.glass, Glass::Wallpaper | Glass::Widgets) && !wallpaper_only {
                 l.toggle(tr("Glass without capture borders"), tr("Windows decides whether to allow window capture without a border"), cfg.look.request_borderless, |c| {
                     c.look.request_borderless ^= true
                 });
             }
-            if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
-                let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
-                l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
-            }
+            tint(l);
             accent(l);
             l.button(tr("Wallpaper"), tr("Choose a picture for the Windows desktop"), tr("Choose"), Act::Open(What::Widget(Island::Wallpaper)));
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
@@ -274,6 +374,7 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
+            l.button("rexplorer", tr("Folders, file search and disk usage"), tr("Modules"), Act::Open(What::Settings(Page::Modules)));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;
@@ -290,6 +391,7 @@ fn rows(l: &mut List, p: Page) {
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
             }
         }
+        Page::Modules => modules(l),
         Page::Home => {
             l.section(tr("What the pill opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);

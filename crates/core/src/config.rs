@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
 use crate::feeds::Town;
@@ -123,6 +123,7 @@ pub struct Config {
     pub general: General,
     pub look: Look,
     pub bar: Bar,
+    pub modules: Modules,
     pub home: Home,
     pub weather: WeatherCfg,
     pub search: SearchCfg,
@@ -190,6 +191,8 @@ pub struct Bar {
     pub hide_in_apps: bool,
     /// Only while the bar never hides.
     pub reserve_space: bool,
+    /// Stored here for compatibility with the first file panel.
+    pub files_button: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -339,6 +342,27 @@ impl Default for Look {
         }
     }
 }
+/// The file browser itself is always available, including with all helpers off.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Modules {
+    pub wide: bool,
+    pub fd: bool,
+    pub dust: bool,
+    pub rexplorer: bool,
+    pub collapsed: bool,
+    pub win_e: bool,
+    pub folders: bool,
+    pub show_hidden: bool,
+    pub newest: bool,
+}
+
+impl Default for Modules {
+    fn default() -> Self {
+        Self { wide: true, fd: true, dust: true, rexplorer: true, collapsed: false, win_e: false, folders: false, show_hidden: false, newest: false }
+    }
+}
+
 impl Default for Bar {
     fn default() -> Self {
         use Island::*;
@@ -352,6 +376,7 @@ impl Default for Bar {
             hide_in_browser: false,
             hide_in_apps: false,
             reserve_space: false,
+            files_button: true,
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
@@ -434,6 +459,7 @@ impl Config {
             general: section(&t, "general"),
             look: section(&t, "look"),
             bar: section(&t, "bar"),
+            modules: section(&t, "modules"),
             home: section(&t, "home"),
             weather: section(&t, "weather"),
             search: section(&t, "search"),
@@ -462,8 +488,18 @@ impl Config {
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
+    // Keep legacy parsing defaults for partial profiles. A first run uses the
+    // Liquid layout regardless of the path or the display used to install it.
+    fn first_run() -> Self {
+        let mut c = Self::default();
+        c.look.accent = "#4ade80".into();
+        c.bar.hide_in_apps = true;
+        c.bar.hide_in_browser = true;
+        c.bar.reserve_space = false;
+        c
+    }
     pub fn load(path: &Path) -> Config {
-        let Some(t) = crate::store::read(path) else { return Config::default() };
+        let Some(t) = crate::store::read(path) else { return Config::first_run() };
         if t.parse::<toml::Table>().is_err() {
             // A slip made by hand would otherwise be lost for good with the next change.
             let _ = std::fs::copy(path, path.with_extension("broken.toml"));
@@ -571,6 +607,9 @@ mod tests {
     }
     #[test]
     fn public_profile_is_local_and_keeps_apps_centred() {
+        let fresh = Config::first_run();
+        assert!(fresh.bar.files_button && fresh.bar.hide_in_apps && fresh.bar.hide_in_browser);
+        assert!(!fresh.modules.win_e && !fresh.modules.folders && !fresh.general.updates && !fresh.feeds.clipboard);
         let c = Config::default();
         use Island::*;
         assert_eq!(c.bar.order, [Pill, Memory, Cpu, Tray, Ai, Status, Apps]);
@@ -610,4 +649,20 @@ mod tests {
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
+}
+
+#[test]
+fn file_module_defaults_are_backward_compatible_and_independent() {
+    let old = Config::parse("[bar]\nfiles_button = false");
+    assert!(!old.bar.files_button);
+    assert_eq!(old.modules, Modules::default());
+    assert!(!old.modules.win_e && !old.modules.folders && !old.modules.show_hidden && !old.modules.newest && !old.modules.collapsed);
+    let enabled = Config::parse("[modules]\nwin_e = true\nshow_hidden = true\nnewest = true").modules;
+    assert!(enabled.win_e && enabled.show_hidden && enabled.newest && enabled.fd && enabled.dust);
+    let saved = Config::parse("[modules]\nfd = false\ndust = false\nrexplorer = false\nwide = false");
+    assert!(saved.bar.files_button);
+    assert!(!saved.modules.fd && !saved.modules.dust && !saved.modules.rexplorer && !saved.modules.wide);
+    assert_eq!(Config::parse(&toml::to_string(&saved).unwrap()).modules, saved.modules);
+    let broken = Config::parse("[modules]\nfd = false\ndust = 'no'\nrexplorer = false");
+    assert!(!broken.modules.fd && broken.modules.dust && !broken.modules.rexplorer);
 }

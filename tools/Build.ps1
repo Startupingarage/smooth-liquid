@@ -14,6 +14,7 @@ foreach ($key in 'WINDRES','SMOOTH_WINDRES_REAL','CARGO_ENCODED_RUSTFLAGS') {
     $previous[$key] = [Environment]::GetEnvironmentVariable($key,'Process')
 }
 
+& (Join-Path $PSScriptRoot 'Prepare-Modules.ps1') -Offline:$Offline
 Push-Location -LiteralPath $root
 try {
     $target = if ($env:CARGO_TARGET_DIR) { [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR) } else { Join-Path $root 'target' }
@@ -36,6 +37,21 @@ try {
         $env:WINDRES = Join-Path $target 'smooth-windres.exe'
         & rustc --edition 2021 -O -C strip=symbols (Join-Path $PSScriptRoot 'smooth-windres.rs') -o $env:WINDRES
         if ($LASTEXITCODE -ne 0) { throw 'Resource helper failed.' }
+    }
+    # The full manager is a separate Rust workspace sharing the same GPU
+    # compositor. Never fetch the stock application as a ready-made binary.
+    $managerTarget = Join-Path $target 'manager'
+    $managerManifest = Join-Path $root 'modules\rexplorer\Cargo.toml'
+    $managerFlags = @('--manifest-path',$managerManifest,'--locked','--release','-p','rexplorer','--bin','rexplorer','-j',$Jobs,'--target-dir',$managerTarget)
+    if ($Offline) { $managerFlags += '--offline' }
+    & cargo build @managerFlags
+    if ($LASTEXITCODE -ne 0) { throw 'rexplorer build failed.' }
+    $manager = Get-Item -LiteralPath (Join-Path $managerTarget 'release\rexplorer.exe')
+    if ($manager.VersionInfo.FileDescription -ne 'rexplorer for Smooth Liquid') { throw 'Missing Liquid module resources.' }
+    $included = Join-Path $root 'bundled\rexplorer\rexplorer.exe'
+    if (!(Test-Path -LiteralPath $included -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $included).Hash -ne (Get-FileHash -LiteralPath $manager.FullName).Hash) {
+        Copy-Item -LiteralPath $manager.FullName -Destination $included -Force
     }
     $flags = @('--locked','--release','-p','smooth-shell','--bin','smooth','-j',$Jobs,'--target-dir',$target)
     if ($Offline) { $flags += '--offline' }

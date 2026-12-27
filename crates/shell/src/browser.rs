@@ -1,4 +1,4 @@
-// Smooth Liquid. Added by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Added by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Window behaviour is local to each monitor and never depends on window titles.
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::Bar;
@@ -42,17 +42,20 @@ fn fills(frame: RECT, screen: RECT) -> bool {
     frame.left <= screen.left + 2 && frame.top <= screen.top + 2 && frame.right >= screen.right - 2 && frame.bottom >= screen.bottom - 2
 }
 
-fn first_on(windows: &[Win], monitor: isize, locate: impl Fn(&Win) -> isize) -> Option<&Win> {
-    windows.iter().find(|w| !w.minimized && w.pid != std::process::id() && locate(w) == monitor)
+fn first_on(windows: &[Win], monitor: isize, focused: isize, locate: impl Fn(&Win) -> isize) -> Option<&Win> {
+    // A restore or Alt+Tab can precede the shell's new z-order and minimized flags.
+    let ours = std::process::id();
+    let on_screen = |w: &&Win| w.pid != ours && locate(w) == monitor;
+    windows.iter().find(|w| w.hwnd == focused && on_screen(w)).or_else(|| windows.iter().find(|w| !w.minimized && on_screen(w)))
 }
 
 /// The z-order comes from the task list, but a keyboard shortcut can move a
 /// maximised window to another display without a move/size-end event.
 pub fn top(windows: &[Win], monitor: isize) -> Option<&Win> {
-    first_on(windows, monitor, |w| unsafe {
+    first_on(windows, monitor, smooth_platform::wins::foreground(), |w| unsafe {
         let h = hwnd(w.hwnd);
-        if IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() {
-            MonitorFromWindow(h, MONITOR_DEFAULTTONULL).0 as isize
+        if IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && MonitorFromWindow(h, MONITOR_DEFAULTTONULL).0 as isize == monitor && !smooth_platform::wins::cloaked(h) {
+            monitor
         } else {
             0
         }
@@ -174,7 +177,7 @@ mod tests {
     #[test]
     fn monitor_local_z_order_skips_minimised_windows() {
         fn top_browser(list: &[Win], id: isize) -> Option<&Win> {
-            first_on(list, id, |w| w.monitor).filter(|w| browser(&w.exe))
+            first_on(list, id, 0, |w| w.monitor).filter(|w| browser(&w.exe))
         }
         let list = [win("browser.exe", 1, false), win("Code.exe", 2, false), win("msedge.exe", 2, false)];
         assert!(top_browser(&list, 1).is_some());
@@ -188,8 +191,18 @@ mod tests {
     fn transfer_uses_current_display_even_with_a_stale_task_list() {
         let list = [win("browser.exe", 1, false), win("Code.exe", 1, false)];
         let current = |w: &Win| if browser(&w.exe) { 2 } else { w.monitor };
-        assert_eq!(first_on(&list, 1, current).unwrap().exe, "Code.exe");
-        assert_eq!(first_on(&list, 2, current).unwrap().exe, "browser.exe");
+        assert_eq!(first_on(&list, 1, 0, current).unwrap().exe, "Code.exe");
+        assert_eq!(first_on(&list, 2, 0, current).unwrap().exe, "browser.exe");
+    }
+
+    #[test]
+    fn restored_foreground_beats_stale_maximized_window_only_on_its_screen() {
+        let mut restored = win("T3.exe", 1, true);
+        restored.hwnd = 76;
+        let list = [win("browser.exe", 1, false), win("msedge.exe", 2, false), restored];
+        assert_eq!(first_on(&list, 1, 76, |w| w.monitor).unwrap().exe, "T3.exe");
+        assert_eq!(first_on(&list, 2, 76, |w| w.monitor).unwrap().exe, "msedge.exe");
+        assert_eq!(first_on(&list, 1, 76, |w| if w.hwnd == 76 { 0 } else { w.monitor }).unwrap().exe, "browser.exe");
     }
 
     #[test]

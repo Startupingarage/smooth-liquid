@@ -1,3 +1,4 @@
+// Smooth Liquid. Added by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Right-click menus.
 use crate::search;
 use crate::state::*;
@@ -82,7 +83,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::File(path) => {
-            vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
+            // The folder listing only lives while Files is open. Keep navigation inside its glass.
+            let open = st.files.listing.rows.iter().find(|row| row.directory && row.path == std::path::Path::new(path)).map_or_else(|| Act::Url(path.clone()), super::files::row_action);
+            vec![i(g::WINDOW, tr("Open"), open), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
         Menu::Bar => {
             let mut v = vec![];

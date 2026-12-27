@@ -1,3 +1,4 @@
+// Smooth Liquid. Added by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Processor, memory, disks, network traffic. Read only while something shows them.
 use std::time::Instant;
 use windows::core::*;
@@ -62,6 +63,11 @@ fn cpu_times() -> (u64, u64) {
 
 impl Sampler {
     pub fn sample(&mut self) -> Stats {
+        // Never compare an old popup's process times with a fresh CPU interval.
+        if self.process_total != self.cpu.1 {
+            self.process_total = 0;
+            self.per_process.clear();
+        }
         let (idle, total) = cpu_times();
         let (di, dt) = (idle.saturating_sub(self.cpu.0), total.saturating_sub(self.cpu.1));
         let first = self.cpu.1 == 0;
@@ -80,7 +86,7 @@ impl Sampler {
         self.net = Some((rx, tx, now));
         let mut disks = disks();
         self.activity(&mut disks);
-        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks, down, up }
+        Stats { cpu: if first || dt == 0 { 0.0 } else { (1.0 - di as f32 / dt as f32).clamp(0.0, 1.0) }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks, down, up }
     }
 
     /// Partitions of one drive share its activity, as in Task Manager.
@@ -99,8 +105,10 @@ impl Sampler {
     pub fn top(&mut self, n: usize, by_memory: bool) -> Vec<Process> {
         let mut out: Vec<Process> = vec![];
         let mut seen = std::collections::HashMap::new();
-        let (_, total) = cpu_times();
+        // sample() and this list share the exact same system clock.
+        let total = self.cpu.1;
         let dt = total.saturating_sub(self.process_total).max(1);
+        let baseline = self.process_total == 0 || total <= self.process_total;
         unsafe {
             let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
             let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
@@ -108,8 +116,7 @@ impl Sampler {
             while more {
                 let pid = e.th32ProcessID;
                 if let Some(p) = (pid > 4).then(|| OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()).flatten() {
-                    let mut c = PROCESS_MEMORY_COUNTERS_EX::default();
-                    let _ = GetProcessMemoryInfo(p, &mut c as *mut _ as _, size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32);
+                    let memory = if by_memory { resident(p) } else { 0 };
                     let (mut a, mut b, mut k, mut u) = Default::default();
                     let _ = GetProcessTimes(p, &mut a, &mut b, &mut k, &mut u);
                     let (mut buf, mut len) = ([0u16; 1024], 1024u32);
@@ -122,9 +129,9 @@ impl Sampler {
                         match out.iter_mut().find(|o| o.exe == exe) {
                             Some(o) => {
                                 o.cpu += cpu;
-                                o.memory += c.PrivateUsage as u64;
+                                o.memory += memory;
                             }
-                            None => out.push(Process { exe, cpu, memory: c.PrivateUsage as u64 }),
+                            None => out.push(Process { exe, cpu, memory: memory }),
                         }
                     }
                 }
@@ -134,6 +141,9 @@ impl Sampler {
         }
         self.per_process = seen;
         self.process_total = total;
+        if baseline && !by_memory {
+            return vec![];
+        }
         if by_memory {
             out.sort_by_key(|p| std::cmp::Reverse(p.memory));
         } else {
@@ -142,6 +152,29 @@ impl Sampler {
         out.truncate(n);
         out
     }
+}
+
+/// Private commit includes paged-out data. Rank RAM by the resident private
+/// working set. Older builds without EX2 can only report the whole working set.
+fn resident(process: windows::Win32::Foundation::HANDLE) -> u64 {
+    unsafe {
+        let mut c = PROCESS_MEMORY_COUNTERS_EX2::default();
+        let size = size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
+        if GetProcessMemoryInfo(process, &mut c as *mut _ as _, size).is_ok() && c.cb == size {
+            return c.PrivateWorkingSetSize as u64;
+        }
+        let mut basic = PROCESS_MEMORY_COUNTERS::default();
+        let _ = GetProcessMemoryInfo(process, &mut basic, size_of::<PROCESS_MEMORY_COUNTERS>() as u32);
+        basic.WorkingSetSize as u64
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn memory_counter_reads_physical_pages() {
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    let value = resident(unsafe { GetCurrentProcess() });
+    assert!(value > 0);
 }
 
 fn traffic() -> (u64, u64) {
