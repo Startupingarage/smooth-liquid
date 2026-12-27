@@ -19,6 +19,7 @@ pub enum Button {
     Left,
     Right,
     Middle,
+    Extra,
 }
 
 /// What happened, in the order it happened. The first number is the window, points are its pixels.
@@ -26,6 +27,8 @@ pub enum Button {
 pub enum Ev {
     Move(isize, i32, i32),
     Leave(isize),
+    /// A button went down anywhere, in physical desktop pixels.
+    GlobalPress(i32, i32),
     Press(isize, Button, i32, i32),
     Release(isize, Button, i32, i32),
     /// The mouse was taken away in the middle of a drag.
@@ -99,6 +102,36 @@ pub fn next() -> Option<Ev> {
     }
     e
 }
+/// The hook runs on the message loop thread. Leave hit testing and closing to the queue.
+unsafe extern "system" fn observe_mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        if code == HC_ACTION as i32 && matches!(w.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN) {
+            let at = (*(l.0 as *const MSLLHOOKSTRUCT)).pt;
+            push(Ev::GlobalPress(at.x, at.y));
+        }
+        CallNextHookEx(None, code, w, l)
+    }
+}
+
+pub struct MouseWatch(HHOOK);
+impl MouseWatch {
+    pub fn start() -> Result<Self> {
+        unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(observe_mouse), None, 0).map(Self) }
+    }
+}
+impl Drop for MouseWatch {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = UnhookWindowsHookEx(self.0);
+        }
+    }
+}
+
+/// Respect the actual rounded input region, including holes and windows above ours.
+pub fn window_at(x: i32, y: i32) -> isize {
+    unsafe { id(WindowFromPhysicalPoint(POINT { x, y })) }
+}
+
 /// The pointer over text: a text cursor.
 pub fn text_cursor(on: bool) {
     if TEXT_CURSOR.replace(on) != on {
@@ -120,7 +153,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         let (x, raw_y) = ((l.0 & 0xffff) as i16 as i32, (l.0 >> 16 & 0xffff) as i16 as i32);
         // Store pointer events in monitor pixels at receipt time. The bar can
         // expand to a panel before queued events are processed.
-        let y = if (WM_MOUSEMOVE..=WM_MBUTTONDBLCLK).contains(&m) { raw_y + client_top(me) } else { raw_y };
+        let y = if (WM_MOUSEMOVE..=WM_MBUTTONDBLCLK).contains(&m) || matches!(m, WM_XBUTTONDOWN | WM_XBUTTONDBLCLK) { raw_y + client_top(me) } else { raw_y };
         let [shell, explorer, call] = IDS.get();
         match m {
             WM_MOUSEMOVE => {
@@ -136,8 +169,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 push(Ev::Leave(me));
             }
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => push(Ev::Press(me, Button::Left, x, y)),
-            WM_RBUTTONDOWN => push(Ev::Press(me, Button::Right, x, y)),
-            WM_MBUTTONDOWN => push(Ev::Press(me, Button::Middle, x, y)),
+            WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => push(Ev::Press(me, Button::Right, x, y)),
+            WM_MBUTTONDOWN | WM_MBUTTONDBLCLK => push(Ev::Press(me, Button::Middle, x, y)),
+            WM_XBUTTONDOWN | WM_XBUTTONDBLCLK => push(Ev::Press(me, Button::Extra, x, y)),
             WM_LBUTTONUP => push(Ev::Release(me, Button::Left, x, y)),
             WM_RBUTTONUP => push(Ev::Release(me, Button::Right, x, y)),
             WM_MBUTTONUP => push(Ev::Release(me, Button::Middle, x, y)),

@@ -1,3 +1,4 @@
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Field, State, What};
@@ -309,6 +310,7 @@ impl Page {
             views::draw(&mut ui, w);
             out = ui.out;
         })?;
+        let opening = self.out.body_start.is_none();
         self.out = out;
         self.parts(cx)?;
         self.sprites(cx)?;
@@ -326,6 +328,11 @@ impl Page {
                     } else if let Some(old) = was {
                         self.drop_part(&old.clip);
                         b.scroll = old.scroll.clamp(0.0, b.limit());
+                    }
+                    if opening {
+                        b.scroll = self.out.body_start.unwrap_or(b.scroll).clamp(0.0, b.limit());
+                    }
+                    if b.scroll > 0.0 {
                         glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
                     }
                     // It must be in its place before it is seen for the first time.

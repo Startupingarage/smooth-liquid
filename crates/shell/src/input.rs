@@ -2,7 +2,7 @@
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
-use crate::overlay::{Cargo, Panel, Side, Slot};
+use crate::overlay::{Cargo, Panel, Shown, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
 use crate::ui::Role;
@@ -44,6 +44,37 @@ pub enum Grab {
     Window,
 }
 
+pub fn click_protected(grab: &Grab, tray_menu: bool, picking: bool) -> bool {
+    tray_menu || picking || !matches!(grab, Grab::None)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Dismiss {
+    Keep,
+    Ignore,
+    Menu,
+    All,
+    Switcher,
+}
+
+/// Use the actual surface: a Bar slot may hold either a resting island or an expanded panel.
+/// A panel opened by hover has the same boundaries as one opened from the keyboard.
+fn dismiss_on_press(shown: &Shown, hit: Option<(isize, &What)>, protected: bool) -> Dismiss {
+    let inside = |p: &Panel| hit == Some((p.monitor, &p.what));
+    let Some(top) = shown.menu.as_ref().or(shown.panel.as_ref()) else { return Dismiss::Keep };
+    if inside(top) {
+        return Dismiss::Keep;
+    }
+    if protected {
+        return Dismiss::Ignore;
+    }
+    match &shown.panel {
+        Some(p) if inside(p) => Dismiss::Menu,
+        Some(p) if p.what == What::Switcher => Dismiss::Switcher,
+        _ => Dismiss::All,
+    }
+}
+
 /// Pointer travel that turns a click into a drag.
 const APP_DRAG: f32 = 5.0;
 const ISLAND_DRAG: f32 = 9.0;
@@ -68,6 +99,10 @@ impl App {
                         self.point(n, None);
                     }
                 }
+            }
+            // Our own window will send Press with the button and the exact local hit.
+            Ev::GlobalPress(x, y) if self.index(win::window_at(x, y)).is_none() => {
+                self.dismiss_at(None, None);
             }
             Ev::Press(h, b, x, y) => self.press(h, b, x, y),
             Ev::Release(h, b, x, y) => self.release(h, b, x, y),
@@ -332,6 +367,39 @@ impl App {
         }
     }
 
+    /// True if this press only dismisses a surface. A different bar button still gets its release.
+    fn dismiss_at(&mut self, hit: Option<(usize, Slot, Option<Place>)>, button: Option<Button>) -> bool {
+        let surface = hit.and_then(|(n, slot, _)| {
+            let s = &self.screens[n];
+            Some((s.m.id, &s.surface(slot)?.what))
+        });
+        let action = dismiss_on_press(&self.shown, surface, self.click_protected());
+        match action {
+            Dismiss::Keep => return false,
+            Dismiss::Ignore => return true,
+            Dismiss::Menu => {
+                self.close_menu();
+                return true;
+            }
+            Dismiss::All | Dismiss::Switcher => {}
+        }
+        let bar_button = hit.filter(|(n, slot, place)| place.is_some() && self.is_island(*n, *slot));
+        // A toggle must see the original panel on release. Closing on press could also
+        // move the button out from under the pointer when an island shrinks.
+        if let (Some(Button::Left), Some((n, slot, Some(place)))) = (button, bar_button) {
+            if action != Dismiss::Switcher && self.screens[n].spot(slot, place).is_some_and(|(s, _)| matches!(s.act, Act::Toggle(_))) {
+                self.close_menu();
+                return false;
+            }
+        }
+        if action == Dismiss::Switcher {
+            self.end_switch();
+        } else {
+            self.close(false);
+        }
+        bar_button.is_none()
+    }
+
     fn press(&mut self, h: isize, button: Button, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
         if matches!(self.grab, Grab::Window) {
@@ -339,14 +407,15 @@ impl App {
             win::capture(None);
             return self.let_go();
         }
+        if !matches!(self.grab, Grab::None) {
+            return;
+        }
         let (x, y) = self.screens[n].point(x, y);
         self.point(n, Some((x, y)));
         self.hide_tip();
         self.show_focus(None);
         let hit = self.screens[n].hit(&self.st, x, y);
-        if self.shown.menu.is_some() && !matches!(hit, Some((Slot::Menu, _))) {
-            self.close_menu();
-            // The menu was in the way of whatever is under it: this click only closed it.
+        if self.dismiss_at(hit.map(|(slot, place)| (n, slot, place)), Some(button)) || button == Button::Extra {
             return;
         }
         let Some((slot, place)) = hit else { return };
@@ -453,6 +522,7 @@ impl App {
                         };
                         self.act(act, at);
                     }
+                    Button::Extra => {}
                     Button::Middle => match spot.act {
                         Act::App(id) if slot == Slot::Bar(Island::Apps) && self.st.cfg.bar.middle_click_closes => self.act(Act::CloseApp(id), at),
                         Act::App(id) => self.act(Act::NewWindow(id), at),
@@ -981,6 +1051,7 @@ impl App {
             Key::Quick => toggle(self, What::Quick(Quick::Main)),
             Key::Tray => {
                 self.open(What::Quick(Quick::Main), Some(self.here()), None);
+                self.st.tray_open = true;
                 // The icons only have places once Quick settings has been painted.
                 self.focus_tray = true;
             }
@@ -1195,6 +1266,50 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn panel(what: What) -> Panel {
+        Panel { what, monitor: 1, from: Rect::default() }
+    }
+
+    #[test]
+    fn outside_press_covers_hover_panels_empty_bar_and_other_monitors() {
+        for what in [What::Shot, What::Windows("app".into()), What::Home, What::Welcome(0), What::Calendar, What::Quick(Quick::Main)] {
+            let shown = Shown { panel: Some(panel(what.clone())), ..Default::default() };
+            assert_eq!(dismiss_on_press(&shown, Some((1, &what)), false), Dismiss::Keep);
+            assert_eq!(dismiss_on_press(&shown, None, false), Dismiss::All);
+            assert_eq!(dismiss_on_press(&shown, Some((1, &What::Island(Island::Status))), false), Dismiss::All);
+            assert_eq!(dismiss_on_press(&shown, Some((2, &what)), false), Dismiss::All);
+        }
+        let shown = Shown { panel: Some(panel(What::Switcher)), ..Default::default() };
+        assert_eq!(dismiss_on_press(&shown, None, false), Dismiss::Switcher);
+        assert_eq!(dismiss_on_press(&shown, Some((1, &What::Switcher)), false), Dismiss::Keep);
+    }
+
+    #[test]
+    fn outside_both_closes_the_menu_and_the_panel_together() {
+        let menu = What::Menu(Menu::Bar);
+        let mut shown = Shown::default();
+        assert_eq!(dismiss_on_press(&shown, None, false), Dismiss::Keep);
+        shown.menu = Some(panel(menu.clone()));
+        assert_eq!(dismiss_on_press(&shown, None, false), Dismiss::All);
+        shown.panel = Some(panel(What::Start));
+        assert_eq!(dismiss_on_press(&shown, Some((1, &menu)), false), Dismiss::Keep);
+        assert_eq!(dismiss_on_press(&shown, Some((1, &What::Start)), false), Dismiss::Menu);
+        assert_eq!(dismiss_on_press(&shown, Some((2, &menu)), false), Dismiss::All);
+        assert_eq!(dismiss_on_press(&shown, None, false), Dismiss::All);
+    }
+
+    #[test]
+    fn tray_popup_colour_picker_and_mouse_capture_protect_open_surfaces() {
+        let shown = Shown { panel: Some(panel(What::Home)), menu: Some(panel(What::Menu(Menu::Bar))), ..Default::default() };
+        let press = |grab, tray, picker| dismiss_on_press(&shown, None, click_protected(&grab, tray, picker));
+        assert_eq!(press(Grab::None, false, false), Dismiss::All);
+        assert_eq!(press(Grab::None, true, false), Dismiss::Ignore);
+        assert_eq!(press(Grab::None, false, true), Dismiss::Ignore);
+        for grab in [Grab::Window, Grab::Island(Island::Apps), Grab::Slide(Slide::Volume, Rect::default(), false), Grab::Text(Field::Agenda, Slot::Pop)] {
+            assert_eq!(press(grab, false, false), Dismiss::Ignore);
+        }
+    }
 
     #[test]
     fn win_b_skips_controls_and_hidden_icons() {

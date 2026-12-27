@@ -30,6 +30,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
+        Page::Updates => (g::DOWNLOAD, tr("Updates")),
         Page::About => (g::INFO, tr("About")),
     }
 }
@@ -44,8 +45,9 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
     nav.cut_top(6.0);
+    let step = (nav.h / Page::ALL.len() as f32).min(40.0);
     for x in Page::ALL {
-        let r = nav.cut_top(40.0).inset(0.0, 1.5);
+        let r = nav.cut_top(step).inset(0.0, 1.5);
         let on = x == p;
         let (gl, name) = page(x);
         if on {
@@ -56,7 +58,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
         ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
         q.cut_left(11.0);
         ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
-        if x == Page::About && ui.st.update.newer().is_some() {
+        if x == Page::Updates && ui.st.update.newer().is_some() {
             ui.p.circle(r.right() - 14.0, r.cy(), 3.5, c.accent);
         }
     }
@@ -462,20 +464,42 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Update checks, weather, calendars and GitHub contributions use the network when enabled. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
+        Page::Updates => {
+            let g = &cfg.general;
+            let u = &st.update;
+            let title = format!("{} {}", smooth_core::APP, Version::own());
+            l.section(tr("Stable channel"));
+            match &u.stage {
+                Stage::Fetching(v) => drop(l.row(&title, &format!("{} · {:.0}%", tr("Fetching the new version"), v * 100.0), 0.0)),
+                Stage::Waiting => drop(l.row(&title, tr("Verified. Close the panels to finish updating."), 0.0)),
+                Stage::Installing | Stage::Ready => drop(l.row(&title, tr("Starting it"), 0.0)),
+                Stage::Looking => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
+                Stage::Failed(e) => l.button(&title, e, tr("Check now"), Act::LookForUpdate),
+                Stage::Rest => {
+                    let sub = match (u.newer(), u.looked) {
+                        (Some(r), _) => tr("Smooth {} is here").replace("{}", &r.version.to_string()),
+                        (_, Some(t)) => format!("{} · {} {}", tr("This is the newest version"), tr("looked at"), st.clock(minutes(t))),
+                        _ => tr("Check for a newer stable release").into(),
+                    };
+                    l.button(&title, &sub, tr("Check now"), Act::LookForUpdate);
+                }
+            }
+            if let Some(r) = u.newer().filter(|_| matches!(u.stage, Stage::Rest | Stage::Failed(_))) {
+                l.button(&tr("Update to {}").replace("{}", &r.version.to_string()), "", tr("See what is new"), Act::Open(What::Update));
+            }
+            l.toggle(tr("Look for new versions"), tr("At startup and every six hours on GitHub Releases"), g.updates, |c| c.general.updates ^= true);
+            l.toggle(tr("Automatic updates"), tr("Download, verify and restart after you close the panels. Excludes trial mode."), g.auto_install_updates, |c| {
+                c.general.auto_install_updates ^= true;
+                c.general.updates |= c.general.auto_install_updates;
+            });
+            l.section(tr("Source of updates"));
+            let repo = smooth_core::release::REPO;
+            l.button("GitHub Releases", repo, tr("Release history"), Act::Url(format!("https://github.com/{repo}/releases")));
+            l.note(tr("Only stable releases with a matching size, SHA-256 and version are installed."));
+        }
         Page::About => {
             l.section(smooth_core::APP);
-            let u = &st.update;
-            let title = format!("{} {}", tr("Version"), Version::own());
-            let last = || u.looked.map_or(String::new(), |t| format!("{} {}", tr("looked at"), st.clock(minutes(t))));
-            match (&u.stage, u.newer()) {
-                (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
-                (_, Some(r)) => l.button(&title, &tr("Smooth {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
-                (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
-                (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
-            }
-            l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+            l.button(&format!("{} {}", tr("Version"), Version::own()), "", tr("Updates"), Act::Open(What::Settings(Page::Updates)));
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }

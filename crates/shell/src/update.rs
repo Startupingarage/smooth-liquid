@@ -57,12 +57,22 @@ pub fn look(link: &Link) {
     });
 }
 
-/// Fetch it and put it in place. When that has worked, this program only has to end.
-pub fn fetch(link: &Link, r: Release, trial: bool) {
+/// Automatic downloads wait for the UI thread to confirm consent and a safe restart.
+pub fn fetch(link: &Link, r: Release, trial: bool, automatic: bool) {
     let link = link.clone();
     thread("update", move || {
-        let done = bytes(&link, &r).and_then(|b| replace(&exe(), &b, &r, trial));
-        link.send(Msg::Updated(done));
+        link.send(match bytes(&link, &r) {
+            Ok(b) if automatic => Msg::Downloaded(b),
+            Ok(b) => Msg::Updated(replace(&exe(), &b, &r, trial)),
+            Err(e) => Msg::Updated(Err(e)),
+        });
+    });
+}
+
+pub fn install(link: &Link, r: Release, b: Vec<u8>) {
+    let link = link.clone();
+    thread("install", move || {
+        link.send(Msg::Updated(replace(&exe(), &b, &r, false)));
     });
 }
 fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
@@ -75,10 +85,15 @@ fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
         }
     };
     let b = web::fetch(&r.url, LARGEST as usize, part).map_err(|e| e.message())?;
-    if b.len() as u64 != r.size || sha256(&b) != r.sum {
+    verify(&b, r)?;
+    Ok(b)
+}
+
+fn verify(b: &[u8], r: &Release) -> Result<(), String> {
+    if b.len() as u64 != r.size || sha256(b) != r.sum {
         return Err(tr("What arrived is not what was published").into());
     }
-    Ok(b)
+    Ok(())
 }
 
 fn replace(exe: &Path, bytes: &[u8], r: &Release, trial: bool) -> Result<(), String> {
@@ -170,6 +185,15 @@ pub fn hand_over(pid: u32, version: &str, args: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn verify_both_digest_and_length_before_execution() {
+        let bytes = b"sample";
+        let mut r = Release { version: release::Version(9, 0, 0), notes: vec![], url: String::new(), api: String::new(), size: bytes.len() as u64, sum: sha256(bytes), page: String::new() };
+        assert!(verify(bytes, &r).is_ok());
+        assert!(verify(b"Sample", &r).is_err());
+        r.size += 1;
+        assert!(verify(bytes, &r).is_err());
+    }
     #[test]
     fn names_of_the_files() {
         let exe = Path::new(r"C:\Some.folder\smooth.exe");

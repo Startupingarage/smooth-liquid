@@ -142,9 +142,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Clips,
             }
         }
-        "about" => {
+        "about" => What::Settings(Page::About),
+        "updates" => {
             st.update = new_version(true);
-            What::Settings(Page::About)
+            What::Settings(Page::Updates)
         }
         "newer" => {
             st.update = new_version(true);
@@ -189,7 +190,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     st.code = None;
                     return Some(vec![]);
                 }
-                "tray-quick" => What::Quick(Quick::Main),
+                "tray-quick" => {
+                    st.tray_open = true;
+                    What::Quick(Quick::Main)
+                }
                 _ => What::Quick(Quick::Tray),
             }
         }
@@ -205,6 +209,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
+        "calendar" => What::Calendar,
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),

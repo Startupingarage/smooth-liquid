@@ -229,7 +229,11 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Act::Month => {
-                self.st.month ^= true;
+                if self.panel() == Some(&What::Calendar) {
+                    self.st.calendar_month ^= true;
+                } else {
+                    self.st.month ^= true;
+                }
                 self.dirty |= topic::VIEW;
             }
             Act::EventDelete(i) => {
@@ -286,6 +290,10 @@ impl App {
                 self.st.sound.device.clone_from(&id);
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
                 self.dirty |= topic::SOUND;
+            }
+            Act::TrayOpen => {
+                self.st.tray_open ^= true;
+                self.dirty |= topic::VIEW;
             }
             Act::Mixer => {
                 self.st.mixer ^= true;
@@ -376,13 +384,7 @@ impl App {
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::LookForUpdate => self.look_for_update(),
-            Act::Update => {
-                if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
-                    self.st.update.stage = Stage::Fetching(0.0);
-                    self.dirty |= topic::UPDATE;
-                    crate::update::fetch(&self.link, r, self.run.trial);
-                }
-            }
+            Act::Update => self.start_update(false),
             Act::ColorPicker => {
                 self.close(false);
                 crate::pick::colour(&self.link);

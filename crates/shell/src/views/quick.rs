@@ -11,6 +11,24 @@ use std::rc::Rc;
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
+const TRAY_HEADING: f32 = 28.0;
+const TRAY_ROW: f32 = 42.0;
+const FOOT: f32 = 36.0;
+
+// A short screen can fit the collapsed page but run out of room on the next tray row.
+// Keep the footer fixed. When the controls must scroll, include the mixer in the same list.
+fn main_layout(st: &State, ctx: Ctx) -> (f32, bool) {
+    let rows = if st.tray_open { tray(st).len().div_ceil(TRAY_COLS).max(1) } else { 0 };
+    let wanted = PAD * 2.0 + controls_height(st, ctx, false) + TRAY_HEADING + rows as f32 * TRAY_ROW + 8.0 + FOOT;
+    let h = if st.cfg.bar.floating_panels { crate::layout::popover(st, ctx, Rect::default(), (W, wanted)).h } else { wanted.min(ctx.h - 24.0) };
+    (h, h < wanted)
+}
+
+fn controls_height(st: &State, ctx: Ctx, scroll: bool) -> f32 {
+    let sliders = if brightness(st, ctx).is_some() { 2.0 } else { 1.0 };
+    let tiles = if scroll && st.mixer { 28.0 + session_height(st) + 12.0 } else { 152.0 };
+    62.0 * 2.0 + 8.0 + 12.0 + sliders * 48.0 + tiles
+}
 
 fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
@@ -53,17 +71,13 @@ fn brightness_never_controls_a_different_screen() {
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
-        Quick::Main => {
-            let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
-            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
-        }
+        Quick::Main => main_layout(st, ctx).0,
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
-    (W, h.min(ctx.h - 24.0))
+    (W.min(ctx.w - 24.0), h.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui, q: Quick) {
@@ -146,6 +160,28 @@ pub fn mode_name(m: Mode) -> &'static str {
 }
 
 fn main(ui: &mut Ui, mut a: Rect) {
+    let st = ui.st;
+    let foot = a.cut_bottom(FOOT);
+    a.cut_bottom(8.0);
+    if main_layout(st, ui.ctx).1 {
+        let controls = controls_height(st, ui.ctx, true);
+        let grid = if st.tray_open {
+            // Show the heading and first rows immediately, even for an unusually large tray.
+            ui.out.body_start = Some((controls - 24.0).max(0.0));
+            TRAY_HEADING + tray(st).len().div_ceil(TRAY_COLS).max(1) as f32 * TRAY_ROW
+        } else {
+            tray_section(ui, a.cut_bottom(TRAY_HEADING));
+            0.0
+        };
+        ui.out.body = Some((a, controls + grid));
+    } else {
+        controls(ui, a.cut_top(controls_height(st, ui.ctx, false)), false);
+        tray_section(ui, a);
+    }
+    footer(ui, foot);
+}
+
+fn controls(ui: &mut Ui, mut a: Rect, scroll: bool) {
     let (st, c) = (ui.st, ui.c);
     let n = &st.net;
     let row = a.cut_top(62.0).columns(2, 8.0);
@@ -206,29 +242,49 @@ fn main(ui: &mut Ui, mut a: Rect) {
     toggle.tip = Some(label.into());
 
     // Use the tile area so the volume control and the tray stay under the pointer.
-    let mut tiles = a.cut_top(152.0);
+    let mut tiles = a;
     if st.mixer {
         ui.text(label, tiles.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
         tiles.cut_bottom(12.0);
-        ui.out.body = Some((tiles, session_height(st)));
+        if scroll {
+            sessions(ui, tiles);
+        } else {
+            ui.out.body = Some((tiles, session_height(st)));
+        }
     } else {
         shortcuts(ui, tiles);
     }
-    let icons = tray(st);
-    if !icons.is_empty() {
-        let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
+}
+
+fn tray_section(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let mut heading = a.cut_top(TRAY_HEADING);
+    let pin = st.tray_open.then(|| {
         let label = tr("Pin icons");
-        let width = ui.p.measure(label, 13.0, 600) + 40.0;
-        ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
-        ui.text(tr("In the background"), heading, 12.5, 600, c.dim);
+        let r = heading.cut_right(ui.p.measure(label, 13.0, 600) + 40.0);
+        heading.cut_right(6.0);
+        (r, label)
+    });
+    let label = tr("In the background");
+    ui.spot(heading, label, 10.0, Act::TrayOpen).role = Role::Toggle(st.tray_open);
+    ui.p.icon(if st.tray_open { g::UP } else { g::DOWN }, heading.cut_left(24.0), 11.0, c.dim);
+    ui.text(label, heading, 12.5, 600, c.dim);
+    if let Some((r, label)) = pin {
+        ui.button(r, Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
+        let icons = tray(st);
+        if icons.is_empty() {
+            ui.center(tr("No tray icons"), a.cut_top(TRAY_ROW), 13.0, 400, c.dim);
+        }
         for row in icons.chunks(TRAY_COLS) {
-            for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
-                tray_icon(ui, *i, r.center(38.0, 38.0));
+            for (i, r) in row.iter().zip(a.cut_top(TRAY_ROW).columns(TRAY_COLS, 0.0)) {
+                tray_icon(ui, *i, r.center(38.0_f32.min(r.w), 38.0));
             }
         }
-        a.cut_top(8.0);
     }
-    let mut foot = a.cut_top(36.0);
+}
+
+fn footer(ui: &mut Ui, mut foot: Rect) {
+    let (st, c) = (ui.st, ui.c);
     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
     ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
     ui.icon_button(foot.cut_right(36.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
@@ -424,6 +480,12 @@ pub fn body(ui: &mut Ui, q: Quick) {
             ui.text(tr("Apps"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
             a.cut_top(4.0);
             sessions(ui, a);
+        }
+        Quick::Main if main_layout(st, ui.ctx).1 => {
+            controls(ui, a.cut_top(controls_height(st, ui.ctx, true)), true);
+            if st.tray_open {
+                tray_section(ui, a);
+            }
         }
         Quick::Main if st.mixer => sessions(ui, a),
         _ => {}

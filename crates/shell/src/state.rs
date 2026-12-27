@@ -1,3 +1,4 @@
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
@@ -25,6 +26,7 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    Calendar,
     Start,
     Code,
     /// What was copied, to choose from.
@@ -83,10 +85,11 @@ pub enum Page {
     Ai,
     Feeds,
     Privacy,
+    Updates,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::Updates, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -199,6 +202,7 @@ pub enum Act {
     Disconnect,
     Output(String),
     Mixer,
+    TrayOpen,
     Mute,
     MuteApp(String, bool),
     Mode(os::power::Mode),
@@ -286,6 +290,9 @@ pub enum Stage {
     Rest,
     Looking,
     Fetching(f32),
+    /// Verified in memory, waiting for the user to finish with the panel.
+    Waiting,
+    Installing,
     /// In place; this copy is about to end.
     Ready,
     Failed(String),
@@ -296,7 +303,7 @@ impl Update {
         self.release.as_ref().filter(|r| r.version > Version::own())
     }
     pub fn busy(&self) -> bool {
-        matches!(self.stage, Stage::Fetching(_) | Stage::Ready)
+        matches!(self.stage, Stage::Fetching(_) | Stage::Waiting | Stage::Installing | Stage::Ready)
     }
 }
 
@@ -363,6 +370,7 @@ pub struct State {
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub mixer: bool,
+    pub tray_open: bool,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     pub screens: Vec<os::power::Screen>,
@@ -405,6 +413,7 @@ pub struct State {
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
+    pub calendar_month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -453,6 +462,7 @@ impl State {
             levels: Default::default(),
             sound: Default::default(),
             mixer: false,
+            tray_open: false,
             net: Default::default(),
             battery: None,
             screens: vec![],
@@ -488,6 +498,7 @@ impl State {
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
+            calendar_month: true,
             drafts: Default::default(),
             field: None,
             results: vec![],

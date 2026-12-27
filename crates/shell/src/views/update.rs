@@ -62,6 +62,7 @@ pub fn draw(ui: &mut Ui) {
     let sub = match (&u.stage, newer) {
         (_, true) => tr("You have {}").replace("{}", &own.to_string()),
         (Stage::Looking, _) => tr("Looking for a new version…").into(),
+        (Stage::Failed(_), _) => tr("No verified release found").into(),
         _ => tr("This is the newest version").into(),
     };
     ui.text(&sub, rect(head.x, head.y + 26.0, head.w, 18.0), 12.5, 400, c.dim);
@@ -89,7 +90,8 @@ pub fn draw(ui: &mut Ui) {
     }
     let part = match u.stage {
         Stage::Fetching(v) => Some((v, tr("Fetching the new version"))),
-        Stage::Ready => Some((1.0, tr("Starting it"))),
+        Stage::Waiting => Some((1.0, tr("Verified. Close the panels to finish updating."))),
+        Stage::Installing | Stage::Ready => Some((1.0, tr("Starting it"))),
         _ => None,
     };
     if let Some((v, label)) = part {

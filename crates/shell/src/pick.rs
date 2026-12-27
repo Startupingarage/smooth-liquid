@@ -1,3 +1,4 @@
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Picking a file, and picking a colour from the screen.
 use crate::jobs::{Link, Msg};
 use smooth_core::color::Color;
@@ -32,6 +33,10 @@ const IDLE: u8 = 0;
 const LOOKING: u8 = 1;
 const TAKEN: u8 = 2;
 const DROPPED: u8 = 3;
+
+pub fn active() -> bool {
+    STATE.load(SeqCst) != IDLE
+}
 
 fn under(x: i32, y: i32) -> Color {
     unsafe {

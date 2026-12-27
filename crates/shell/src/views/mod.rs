@@ -1,3 +1,4 @@
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
@@ -50,6 +51,7 @@ pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
+        What::Calendar => tr("Calendar").into(),
         What::Start => tr("Start").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
@@ -85,6 +87,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+        What::Calendar => CLOCK | AGENDA | VIEW | EDIT,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
@@ -143,6 +146,7 @@ pub fn key(st: &State, w: &What) -> Key {
         ),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
+        What::Calendar => ("calendar".into(), String::new()),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
@@ -158,6 +162,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
+        What::Calendar => home::calendar_size(st, ctx),
         What::Start => start::size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
@@ -190,7 +195,7 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
-        What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
+        What::Widget(_) | What::Weather | What::Calendar | What::Windows(_) => 24.0,
         _ => 28.0,
     }
 }
@@ -199,6 +204,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
+        What::Calendar => home::draw_calendar(ui),
         What::Start => start::draw(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
@@ -225,6 +231,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),
+        What::Calendar => home::calendar_body(ui),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),
         What::Quick(q) => quick::body(ui, *q),
@@ -238,6 +245,214 @@ pub fn body(ui: &mut Ui, w: &What) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::{Role, Spot};
+    use smooth_compose::Gfx;
+    use smooth_core::config::{Edge, Island};
+    use smooth_core::i18n::tr;
+
+    // Keep all offscreen draws on one WinRT dispatcher, as in the running shell.
+    #[test]
+    fn quick_and_calendar_hit_targets() {
+        use windows::Win32::System::WinRT::*;
+        unsafe { RoInitialize(RO_INIT_SINGLETHREADED).unwrap() };
+        {
+            let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+            let _queue = unsafe { CreateDispatcherQueueController(options).unwrap() };
+            let gfx = Gfx::new().unwrap();
+            let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+            let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+            let mut st = State::new(Default::default(), look);
+            update_settings_opt_in_and_out(&gfx, &mut st, ctx);
+            background_expands_in_place_and_keeps_pin_separate(&gfx, &mut st, ctx);
+            calendar_follows_the_clock_without_covering_the_bar(&gfx, &mut st, ctx);
+            calendar_week_month_and_plans_fit_independently_of_home(&gfx, &mut st, ctx);
+            small_quick_controls_fit(&gfx, &mut st, ctx);
+            gfx.compositor.Close().unwrap();
+        }
+        unsafe { RoUninitialize() };
+    }
+
+    fn spots(gfx: &Gfx, st: &State, ctx: Ctx, what: &What) -> Vec<Spot> {
+        let (w, h) = size(st, &gfx.shared, ctx, what);
+        let mut spots = vec![];
+        gfx.offscreen(w.ceil() as u32, h.ceil() as u32, 1.0, |p| {
+            let mut ui = Ui::new(p, st, ctx);
+            draw(&mut ui, what);
+            spots = ui.out.spots;
+            if let Some((view, total)) = ui.out.body {
+                assert!(view.h > 0.0 && view.y >= 0.0 && view.bottom() <= h && total > 0.0);
+                for s in &spots {
+                    assert!(s.r.bottom() <= view.y || s.r.y >= view.bottom() || s.r.right() <= view.x || s.r.x >= view.right(), "{} overlaps scroll area", s.label);
+                }
+                let scroll = ui.out.body_start.unwrap_or(0.0).clamp(0.0, (total - view.h).max(0.0));
+                let mut first_tray_icon = true;
+                ui.p.inner(smooth_core::rect(view.x, view.y - scroll, view.w, total), |p| {
+                    let mut inner = Ui::new(p, st, ctx);
+                    body(&mut inner, what);
+                    assert!(inner.out.body.is_none(), "scroll regions must not nest");
+                    for mut s in inner.out.spots {
+                        let r = s.r;
+                        assert!(r.x >= 0.0 && r.y >= 0.0 && r.w > 0.0 && r.h > 0.0 && r.bottom() <= total && r.right() <= view.w);
+                        if matches!(s.act, Act::TrayOpen) || first_tray_icon && matches!(s.act, Act::Tray(_)) {
+                            assert!(r.y >= scroll && r.bottom() <= scroll + view.h, "tray should be visible on expand");
+                            first_tray_icon &= !matches!(s.act, Act::Tray(_));
+                        }
+                        // Compare visible hit targets in panel coordinates, including partially clipped rows.
+                        let top = (r.y - scroll).max(0.0);
+                        let bottom = (r.bottom() - scroll).min(view.h);
+                        if bottom > top {
+                            s.r = smooth_core::rect(view.x + r.x, view.y + top, r.w, bottom - top);
+                            spots.push(s);
+                        }
+                    }
+                });
+            }
+        })
+        .unwrap();
+        for s in &spots {
+            let r = s.r;
+            assert!(r.x >= 0.0 && r.y >= 0.0 && r.w > 0.0 && r.h > 0.0 && r.right() <= w && r.bottom() <= h, "{} {r:?} in {w}x{h}", s.label);
+        }
+        spots
+    }
+
+    fn update_settings_opt_in_and_out(gfx: &Gfx, st: &mut State, ctx: Ctx) {
+        let page = What::Settings(Page::Updates);
+        let controls = spots(gfx, st, ctx, &page);
+        assert!(controls.iter().any(|s| matches!(s.act, Act::LookForUpdate)));
+        assert!(controls.iter().any(|s| matches!(&s.act, Act::Url(url) if url == "https://github.com/Startupingarage/smooth-liquid/releases")));
+        for (key, checks, automatic) in [("Automatic updates", true, true), ("Look for new versions", false, false)] {
+            let toggle = controls.iter().find(|s| s.label == tr(key)).unwrap();
+            let Act::Set(change) = &toggle.act else { panic!("missing toggle") };
+            change(&mut st.cfg);
+            st.cfg.repair();
+            assert_eq!((st.cfg.general.updates, st.cfg.general.auto_install_updates), (checks, automatic));
+        }
+        for height in [480., 600., 720.] {
+            let small = spots(gfx, st, Ctx { h: height, ..ctx }, &page);
+            assert!(small.iter().any(|s| matches!(s.act, Act::Open(What::Settings(Page::Updates)))));
+        }
+    }
+
+    fn background_expands_in_place_and_keeps_pin_separate(gfx: &Gfx, st: &mut State, ctx: Ctx) {
+        let main = What::Quick(Quick::Main);
+        let mut icon = smooth_platform::tray::Icon::default();
+        icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+        st.tray = vec![icon; 10];
+        st.tray[0].hidden = true;
+        let closed = quick::size(st, ctx, Quick::Main);
+        let old = key(st, &main);
+        assert!(!st.tray_open);
+        for open in [false, true, false] {
+            st.tray_open = open;
+            assert_eq!(change(&old, &key(st, &main)), Change::InPlace);
+            assert_eq!(quick::size(st, ctx, Quick::Main), (closed.0, closed.1 + if open { 84.0 } else { 0.0 }));
+            let controls = spots(gfx, st, ctx, &main);
+            let heading = controls.iter().find(|s| matches!(s.act, Act::TrayOpen)).unwrap();
+            assert_eq!(heading.label, tr("In the background"));
+            assert_eq!(heading.role, Role::Toggle(open));
+            let pin = controls.iter().find(|s| matches!(s.act, Act::Open(What::Quick(Quick::Tray))));
+            assert_eq!(pin.is_some(), open);
+            if let Some(pin) = pin {
+                assert!(heading.r.right() < pin.r.x);
+            }
+            assert_eq!(controls.iter().filter(|s| matches!(s.act, Act::Tray(_))).count(), if open { 9 } else { 0 });
+        }
+    }
+
+    fn small_quick_controls_fit(gfx: &Gfx, st: &mut State, ctx: Ctx) {
+        st.screens.push(smooth_platform::power::Screen { monitor: ctx.monitor, level: 0.6 });
+        let icon = st.tray[1].clone();
+        st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 7];
+        for (height, count, floating, mixer) in [(480., 8, false, false), (512., 9, false, false), (512., 9, true, true), (360., 0, true, false), (360., 56, true, true), (720., 64, false, false)] {
+            let ctx = Ctx { h: height, ..ctx };
+            st.tray = vec![icon.clone(); count];
+            st.cfg.bar.floating_panels = floating;
+            st.mixer = mixer;
+            st.tray_open = false;
+            let main = What::Quick(Quick::Main);
+            let closed = spots(gfx, st, ctx, &main);
+            assert!(closed.iter().any(|s| matches!(s.act, Act::TrayOpen)));
+            assert!(!closed.iter().any(|s| matches!(s.act, Act::Tray(_))));
+            st.tray_open = true;
+            let controls = spots(gfx, st, ctx, &main);
+            let visible = controls.iter().filter(|s| matches!(s.act, Act::Tray(_))).count();
+            assert!(visible >= count.min(9) && visible <= count);
+            for panel in [What::Menu(Menu::Power), What::Settings(Page::General), What::Quick(Quick::Tray)] {
+                assert!(controls.iter().any(|s| matches!(&s.act, Act::Open(w) if w == &panel) && s.r.h >= 28.0));
+            }
+            assert!(controls.iter().any(|s| matches!(s.act, Act::Session(_)) && s.r.h >= 32.0));
+            for (i, a) in controls.iter().enumerate() {
+                if matches!(a.act, Act::Tray(_) | Act::TrayOpen | Act::Open(What::Quick(Quick::Tray)) | Act::Session(_)) {
+                    for b in &controls[..i] {
+                        let (r, s) = (a.r, b.r);
+                        assert!(r.right() <= s.x || s.right() <= r.x || r.bottom() <= s.y || s.bottom() <= r.y, "{} overlaps {}", a.label, b.label);
+                    }
+                }
+            }
+        }
+        st.tray_open = false;
+    }
+
+    fn calendar_follows_the_clock_without_covering_the_bar(gfx: &Gfx, st: &mut State, mut ctx: Ctx) {
+        let calendar = What::Calendar;
+        assert_eq!(crate::overlay::panel_owner(&calendar), None);
+        assert_eq!(topics(&calendar), topic::CLOCK | topic::AGENDA | topic::VIEW | topic::EDIT);
+        let status = spots(gfx, st, ctx, &What::Island(Island::Status));
+        let clock = status.last().unwrap();
+        assert_eq!(clock.label, tr("Calendar"));
+        assert!(matches!(clock.act, Act::Toggle(What::Calendar)));
+        for edge in [Edge::Top, Edge::Bottom] {
+            st.cfg.bar.edge = edge;
+            let islands = crate::layout::islands(st, &gfx.shared, &mut ctx, None);
+            let bar = islands.iter().find(|(i, _)| *i == Island::Status).unwrap().1;
+            let from = clock.r.offset(bar.x, bar.y);
+            let r = crate::layout::above(st, ctx, from, size(st, &gfx.shared, ctx, &calendar), 10.0);
+            assert!(r.contains(from.cx(), r.cy()));
+            assert!(if edge == Edge::Top { r.y > bar.bottom() } else { r.bottom() < bar.y });
+        }
+    }
+
+    fn calendar_week_month_and_plans_fit_independently_of_home(gfx: &Gfx, st: &mut State, ctx: Ctx) {
+        st.cfg.home.calendar = false;
+        st.cfg.general.week_starts_monday = true;
+        st.day = smooth_core::date::Date::new(2026, 3, 5);
+        st.now = st.day.add(1).at(600);
+        let calendar = What::Calendar;
+        assert!(st.calendar_month && !st.month);
+        st.calendar_month = false;
+        let week = key(st, &calendar);
+        assert_eq!(size(st, &gfx.shared, ctx, &calendar), (400.0, 228.0));
+        for (month, plans, h) in [(false, 0, 1080.0), (true, 0, 1080.0), (true, 5, 1080.0), (true, 5, 512.0), (true, 5, 360.0)] {
+            let ctx = Ctx { h, ..ctx };
+            st.calendar_month = month;
+            st.own = (0..plans).map(|i| smooth_core::store::OwnEvent { title: format!("Plan {i}"), start: st.day.at(600 + i) }).collect();
+            assert_eq!(change(&week, &key(st, &calendar)), Change::InPlace);
+            let height = size(st, &gfx.shared, ctx, &calendar).1;
+            assert!(height <= ctx.h - crate::layout::STRIP);
+            if month && plans == 0 {
+                assert_eq!(height, 428.0);
+            }
+            let controls = spots(gfx, st, ctx, &calendar);
+            assert_eq!(controls.iter().filter(|s| matches!(s.role, Role::Radio(_))).count(), if month { 42 } else { 7 });
+            assert!(controls.iter().any(|s| matches!(s.act, Act::Field(Field::Agenda)) && s.r.h >= 32.0));
+            assert!(controls.iter().any(|s| matches!(s.act, Act::Month)));
+            assert!(controls.iter().any(|s| s.label == tr("Today")));
+            assert_eq!(controls.iter().any(|s| matches!(s.act, Act::EventDelete(_))), plans != 0);
+            for (i, a) in controls.iter().enumerate() {
+                for b in &controls[..i] {
+                    let (r, s) = (a.r, b.r);
+                    assert!(r.right() <= s.x || s.right() <= r.x || r.bottom() <= s.y || s.bottom() <= r.y, "{} overlaps {}", a.label, b.label);
+                }
+            }
+        }
+        assert!(!st.month);
+        for enabled in [false, true] {
+            st.cfg.home.calendar = enabled;
+            assert_eq!(spots(gfx, st, ctx, &What::Home).iter().any(|s| matches!(s.act, Act::Field(Field::Agenda))), enabled);
+        }
+    }
+
     #[test]
     fn only_the_list_changes_under_the_same_chrome() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };

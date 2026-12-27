@@ -149,6 +149,8 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
+    /// A separate opt-in. Existing profiles only opted into notifications.
+    pub auto_install_updates: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -316,6 +318,7 @@ impl Default for General {
             week_starts_monday: true,
             welcomed: false,
             updates: false,
+            auto_install_updates: false,
         }
     }
 }
@@ -443,6 +446,7 @@ impl Config {
         c
     }
     pub fn repair(&mut self) {
+        self.general.auto_install_updates &= self.general.updates;
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
@@ -553,6 +557,18 @@ mod tests {
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
+    #[test]
+    fn installing_updates_requires_a_separate_choice() {
+        let mut c = Config::parse("[general]\nupdates = true");
+        assert!(c.general.updates && !c.general.auto_install_updates);
+        c.general.auto_install_updates = true;
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        c.general.updates = false;
+        c.repair();
+        assert!(!c.general.auto_install_updates);
+        assert!(!Config::default().general.auto_install_updates);
+        assert_eq!(Config::default().bar.edge, Edge::Bottom);
+    }
     #[test]
     fn public_profile_is_local_and_keeps_apps_centred() {
         let c = Config::default();

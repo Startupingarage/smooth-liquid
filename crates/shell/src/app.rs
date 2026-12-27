@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! The program: one thread that waits, hears what happened, changes the state and repaints
 //! what the change touched. Between events it sleeps.
 use crate::icons::FACE;
@@ -75,6 +75,7 @@ pub enum Tick {
     Agents,
     /// Is there a new version?
     Update,
+    InstallUpdate,
     /// What an update has left behind can go.
     Clean,
     Save,
@@ -186,6 +187,7 @@ pub struct App {
     before: isize,
     active: bool,
     tray_menu: Option<TrayMenu>,
+    mouse_watch: Option<win::MouseWatch>,
     passing: Option<Passing>,
     // The world outside.
     /// Screens covered by something that is full screen, and those where a window reaches the bar.
@@ -221,6 +223,8 @@ pub struct App {
     apps_again: Vec<u64>,
     /// About updates, from one run to the next.
     memory: Memory,
+    pending_update: Option<Vec<u8>>,
+    checking: bool,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
     quit: bool,
@@ -291,6 +295,7 @@ impl App {
             passing: None,
             active: false,
             tray_menu: None,
+            mouse_watch: None,
             covered: vec![],
             reached: vec![],
             revealed: None,
@@ -312,6 +317,8 @@ impl App {
             reveal: false,
             apps_at: None,
             apps_again: vec![],
+            pending_update: None,
+            checking: false,
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
             quit: false,
@@ -674,11 +681,12 @@ impl App {
                 self.dirty |= topic::APPS | topic::PILL;
             }
             Tick::Update => {
-                if self.st.cfg.general.updates && !self.st.update.busy() {
-                    crate::update::look(&self.link);
+                if self.st.cfg.general.updates {
+                    self.check_release(false);
                     self.after(Tick::Update, LOOK);
                 }
             }
+            Tick::InstallUpdate => self.install_when_idle(),
             Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
@@ -709,10 +717,17 @@ impl App {
                     self.tray_foreground(false);
                     return;
                 }
-                // Clicking anywhere else closes what is open.
-                if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_))) {
+                // Focus can also change without a mouse click, or move to our other monitor.
+                if on || self.click_protected() {
+                    return;
+                }
+                let front = wins::foreground();
+                if self.screens.iter().any(|s| s.input == front) {
+                    return;
+                }
+                if !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_))) {
                     self.close(false);
-                } else if !on {
+                } else {
                     self.close_menu();
                 }
             }
@@ -1061,6 +1076,12 @@ impl App {
                     self.dirty |= topic::UPDATE;
                 }
             }
+            Msg::Downloaded(bytes) => {
+                self.pending_update = Some(bytes);
+                st.update.stage = Stage::Waiting;
+                self.dirty |= topic::UPDATE;
+                self.install_when_idle();
+            }
             Msg::Updated(Ok(())) => {
                 st.update.stage = Stage::Ready;
                 self.dirty |= topic::UPDATE;
@@ -1194,6 +1215,8 @@ impl App {
         let _ = self.to.light.send(power::Cmd::Refresh);
     }
     pub fn start_over(&mut self) {
+        self.mouse_watch = None;
+        self.st.tray_open = false;
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
@@ -1520,6 +1543,18 @@ impl App {
         self.screens.iter().find(|s| s.m.id == id)
     }
 
+    fn watch_clicks(&mut self) {
+        if !self.shown.needs_mouse_watch(self.run.hands_off) {
+            self.mouse_watch = None;
+        } else if self.mouse_watch.is_none() {
+            self.mouse_watch = win::MouseWatch::start().ok();
+        }
+    }
+
+    pub fn click_protected(&self) -> bool {
+        crate::input::click_protected(&self.grab, self.tray_menu.is_some(), self.shown.picker.is_some() || crate::pick::active())
+    }
+
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
         self.clear_tray_menu();
@@ -1532,7 +1567,7 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
-            What::Weather | What::Quick(_) => Island::Status,
+            What::Weather | What::Calendar | What::Quick(_) => Island::Status,
             What::Start | What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
@@ -1550,6 +1585,7 @@ impl App {
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
+        self.watch_clicks();
         self.passing = None;
         self.shown.tip = None;
         self.st.monitor = monitor;
@@ -1577,12 +1613,16 @@ impl App {
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
         self.shown.panel = Some(Panel { what, monitor, from });
+        self.watch_clicks();
         self.shown.tip = None;
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
+        if !matches!(w, What::Quick(_)) {
+            self.st.tray_open = false;
+        }
         self.st.mixer = false;
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
@@ -1597,9 +1637,9 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
-            What::Home => {
-                self.st.day = self.st.today();
+            What::Home | What::Calendar => {
                 self.st.now = util::local_now();
+                self.st.day = self.st.today();
             }
             What::Quick(q) => {
                 self.st.mode = power::mode();
@@ -1643,11 +1683,21 @@ impl App {
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
         self.clear_tray_menu();
+        let panel = self.shown.panel.take();
         self.close_menu();
+        self.cancel(Tick::Unhover);
+        self.cancel(Tick::Tip);
         self.shown.tip = None;
-        let Some(p) = self.shown.panel.take() else { return };
-        self.commit_field();
+        self.st.tray_open = false;
+        self.st.mixer = false;
+        self.focus_tray = false;
+        self.focus_name.clear();
+        // Leaving the field commits its setting exactly once.
         self.set_field(None);
+        let Some(p) = panel else {
+            self.before = 0;
+            return;
+        };
         self.forget_password();
         if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
             self.set(|c| c.general.welcomed = true);
@@ -1673,6 +1723,7 @@ impl App {
             self.focus = None;
             self.dirty |= topic::VIEW;
         }
+        self.watch_clicks();
     }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
         self.clear_tray_menu();
@@ -1680,6 +1731,7 @@ impl App {
         self.cancel(Tick::Tip);
         self.focus = None;
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
+        self.watch_clicks();
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
@@ -1903,7 +1955,9 @@ impl App {
             let _ = store::save(&crate::update::memory_file(), &self.memory);
         }
         // Whoever has just updated may ask at once what is new. Otherwise there is no hurry, and maybe no network yet.
-        self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
+        if self.st.cfg.general.updates {
+            self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 15_000 });
+        }
         // By then the old copy has seen that this one is well.
         self.after(Tick::Clean, 40_000);
         let own = own.to_string();
@@ -1922,33 +1976,97 @@ impl App {
         }
     }
     pub fn look_for_update(&mut self) {
-        if !self.st.update.busy() {
+        self.check_release(true);
+    }
+
+    fn check_release(&mut self, manual: bool) {
+        if self.st.update.busy() {
+            return;
+        }
+        if manual {
             self.st.update.stage = Stage::Looking;
             self.dirty |= topic::UPDATE;
+        }
+        if !self.checking {
+            self.checking = true;
             crate::update::look(&self.link);
         }
     }
-    fn newest(&mut self, a: Answer) {
-        let u = &mut self.st.update;
-        if u.busy() {
+
+    fn automatic(&self, v: Version) -> bool {
+        let g = &self.st.cfg.general;
+        self.memory.may_install(v, g.updates, g.auto_install_updates, self.run.trial)
+    }
+
+    pub fn start_update(&mut self, automatic: bool) {
+        if self.checking || self.st.update.busy() {
             return;
         }
+        let Some(r) = self.st.update.newer().cloned() else { return };
+        self.st.update.stage = Stage::Fetching(0.0);
+        self.dirty |= topic::UPDATE;
+        crate::update::fetch(&self.link, r, self.run.trial, automatic);
+    }
+
+    fn install_when_idle(&mut self) {
+        if self.pending_update.is_none() {
+            return;
+        }
+        let Some(r) = self.st.update.newer().filter(|r| self.automatic(r.version)) else {
+            self.pending_update = None;
+            self.st.update.stage = Stage::Rest;
+            self.dirty |= topic::UPDATE;
+            return;
+        };
+        // Re-check at the point of installation. A panel or a game can open during the download.
+        if self.game
+            || self.panel().is_some()
+            || self.shown.menu.is_some()
+            || self.click_protected()
+            || self.unsaved.config
+            || self.unsaved.todos
+            || self.unsaved.stash
+            || self.unsaved.own
+            || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        {
+            self.after(Tick::InstallUpdate, 2500);
+            return;
+        }
+        if let Some(b) = self.pending_update.take() {
+            crate::update::install(&self.link, r.clone(), b);
+            self.st.update.stage = Stage::Installing;
+            self.dirty |= topic::UPDATE;
+        }
+    }
+
+    fn newest(&mut self, a: Answer) {
+        self.checking = false;
+        let u = &mut self.st.update;
         let asked = u.stage == Stage::Looking;
+        self.dirty |= topic::UPDATE;
         u.stage = Stage::Rest;
         match a {
             Answer::Newest(r) => (u.release, u.looked) = (Some(r), Some(util::local_now())),
-            Answer::Nothing => u.looked = Some(util::local_now()),
-            Answer::Silence => {
-                if asked {
-                    u.stage = Stage::Failed(tr("GitHub does not answer").into());
+            Answer::Nothing | Answer::Silence => {
+                // Incomplete releases are not evidence that the current copy is up to date.
+                let message = if matches!(a, Answer::Nothing) { tr("No verified release found") } else { tr("GitHub does not answer") };
+                u.release = None;
+                u.stage = Stage::Failed(message.into());
+                if self.st.cfg.general.updates {
+                    self.later(Tick::Update, 30 * 60_000);
                 }
-                self.later(Tick::Update, 30 * 60_000);
+                return;
             }
         }
-        self.dirty |= topic::UPDATE;
-        // Told once for each version, and not while somebody wants quiet. A later look tells it then.
         let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
-        let looking = asked || matches!(self.panel(), Some(What::Update));
+        if self.automatic(v) {
+            self.start_update(true);
+            return;
+        }
+        if !asked && !self.st.cfg.general.updates {
+            return;
+        }
+        let looking = asked || matches!(self.panel(), Some(What::Update | What::Settings(Page::Updates)));
         if (looking || !self.quiet() && !self.game) && self.memory.tell(v) {
             let _ = store::save(&crate::update::memory_file(), &self.memory);
             if looking {
@@ -2032,8 +2150,14 @@ impl App {
         if was.ai != now.ai {
             self.after(Tick::Limits, 0);
         }
-        if now.general.updates && !was.general.updates {
-            self.look_for_update();
+        if was.general.updates != now.general.updates || was.general.auto_install_updates != now.general.auto_install_updates {
+            self.cancel(Tick::Update);
+            if now.general.updates {
+                self.after(Tick::Update, 0);
+            }
+            if self.pending_update.is_some() {
+                self.later(Tick::InstallUpdate, 0);
+            }
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();
@@ -2081,6 +2205,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        self.mouse_watch = None;
         self.screen_time();
         self.save();
         audio::stop_listening();

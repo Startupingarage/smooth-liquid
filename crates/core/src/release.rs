@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! New versions: what GitHub says about the newest one, and what is remembered from one run to the next.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -55,7 +55,7 @@ pub struct Release {
 pub fn read(json: &str) -> Option<Release> {
     let v: Value = serde_json::from_str(json).ok()?;
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool).unwrap_or(false)) {
+    if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool) != Some(false)) {
         return None;
     }
     let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
@@ -125,6 +125,8 @@ pub struct Memory {
     pub told: String,
     /// One that did not start and was taken back.
     pub failed: String,
+    /// Persist the last rollback independently of the one-shot notification.
+    pub blocked: String,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
@@ -136,9 +138,15 @@ impl Memory {
     pub fn begin(&mut self, own: Version) -> Option<News> {
         let was = Version::parse(&std::mem::replace(&mut self.ran, own.to_string()));
         match std::mem::take(&mut self.failed) {
-            f if !f.is_empty() => Some(News::Failed(f)),
+            f if !f.is_empty() => {
+                self.blocked = f.clone();
+                Some(News::Failed(f))
+            }
             _ => was.filter(|w| *w < own).map(|_| News::Updated),
         }
+    }
+    pub fn may_install(&self, candidate: Version, checks: bool, automatic: bool, trial: bool) -> bool {
+        checks && automatic && !trial && candidate > Version::own() && Version::parse(&self.blocked) != Some(candidate)
     }
     /// Whether this version is still news. It is only once.
     pub fn tell(&mut self, v: Version) -> bool {
@@ -188,6 +196,10 @@ mod tests {
     /// Whatever cannot be checked, or comes from somewhere else, is not offered.
     #[test]
     fn not_a_release() {
+        assert_eq!(answer(|v| v["draft"] = true.into()), None);
+        assert_eq!(answer(|v| v["prerelease"] = Value::Null), None);
+        assert_eq!(answer(|v| v["assets"][0]["size"] = 0.into()), None);
+        assert_eq!(answer(|v| v["tag_name"] = "v0.4.0".into()), None);
         assert_eq!(answer(|v| v["prerelease"] = true.into()), None);
         assert_eq!(answer(|v| v["assets"][0]["name"] = "smooth-arm64.exe".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = Value::Null), None);
@@ -196,6 +208,24 @@ mod tests {
         assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/Startupingarage/smooth-liquid-shell/releases/download/v0.3.0/Smooth-Liquid-Setup.exe".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/Startupingarage/smooth-liquid/releases/download/v0.3.0/Smooth-Liquid-Setup.exe".into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
+    }
+    #[test]
+    fn automatic_install_respects_consent_and_rollback() {
+        let mut m = Memory::default();
+        let now = Version::own();
+        let next = Version(now.0, now.1, now.2 + 1);
+        assert!(!m.may_install(now, true, true, false));
+        assert!(!m.may_install(Version(0, 0, 1), true, true, false));
+        assert!(!m.may_install(next, true, false, false));
+        assert!(!m.may_install(next, false, true, false));
+        assert!(!m.may_install(next, true, true, true));
+        assert!(m.may_install(next, true, true, false));
+        m.failed = next.to_string();
+        m.begin(now);
+        let mut restored: Memory = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+        assert_eq!(restored.begin(now), None);
+        assert!(!restored.may_install(next, true, true, false));
+        assert!(restored.may_install(Version(now.0, now.1, now.2 + 2), true, true, false));
     }
     #[test]
     fn told_once() {

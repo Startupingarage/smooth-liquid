@@ -45,10 +45,9 @@ pub struct Cargo {
     pub to: Option<Landing>,
 }
 
-/// Start always opens at its own button. It must not consume the launcher
-/// strip or grow out of an unrelated notification on the other side.
+/// Panels anchored to a button rather than the whole island.
 pub fn floats_above_bar(st: &State, w: &What) -> bool {
-    matches!(w, What::Start) || (st.cfg.bar.floating_panels && panel_owner(w).is_some())
+    matches!(w, What::Start | What::Calendar) || (st.cfg.bar.floating_panels && panel_owner(w).is_some())
 }
 
 /// Which island a panel grows out of, if it does.
@@ -125,6 +124,12 @@ pub struct Shown {
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32)>,
     pub cargo: Option<Cargo>,
+}
+
+impl Shown {
+    pub fn needs_mouse_watch(&self, hands_off: bool) -> bool {
+        !hands_off && (self.panel.is_some() || self.menu.is_some())
+    }
 }
 
 /// The layers of a screen, from the top.
@@ -424,6 +429,7 @@ impl Overlay {
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                What::Calendar => layout::above(st, cx.ctx, p.from, s, 10.0),
                 w if floats_above_bar(st, w) => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
@@ -1118,6 +1124,22 @@ fn include_tip((y, h): (i32, i32), tip: Rect, scale: f32, screen: i32) -> (i32, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_interactive_panels_and_menus_need_a_mouse_hook() {
+        let surface = |what| Panel { what, monitor: 1, from: Rect::default() };
+        let mut shown = Shown { tip: Some(surface(What::Tip("tip".into()))), ..Default::default() };
+        assert!(!shown.needs_mouse_watch(false));
+        shown.panel = Some(surface(What::Shot));
+        assert!(shown.needs_mouse_watch(false));
+        assert!(!shown.needs_mouse_watch(true));
+        shown.menu = Some(surface(What::Menu(Menu::Bar)));
+        shown.panel = None;
+        assert!(shown.needs_mouse_watch(false));
+        assert!(!shown.needs_mouse_watch(true));
+        shown.menu = None;
+        assert!(!shown.needs_mouse_watch(false));
+    }
+
     #[test]
     fn idle_hosts_stay_clear_of_normal_window_interiors() {
         for (h, scale) in [(1440, 1.0), (2160, 1.5), (1080, 1.25), (2160, 2.0)] {
