@@ -1,3 +1,4 @@
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Colours: the accent taken from the wallpaper and the palettes built from it.
 use serde::{Deserialize, Serialize};
 
@@ -146,6 +147,13 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// Secondary text must also remain legible as windows move behind a widget.
+    pub fn for_widgets(mut self) -> Self {
+        self.dim.a = 0.84;
+        self.faint.a = 0.75;
+        self
+    }
+
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
         let (h, _, _) = accent.hsl();
         let strength = strength.clamp(0.3, 0.95);

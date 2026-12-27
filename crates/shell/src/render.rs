@@ -1,3 +1,4 @@
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 // Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
 //! Draws any view into a file, without touching the screen: `smooth --render home out.png`.
 //! Used to look at the interface while working on it, and for the pictures in the docs.
@@ -519,7 +520,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
         st.wallpaper = Some(Bitmap::new(p.w, p.h, p.bgra));
     }
-    st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
+    st.pal = Palette::new(dark, st.accent, st.cfg.look.tint).for_widgets();
     let app = |id: &str, name: &str, t: &str| os::apps::App { id: id.into(), name: name.into(), target: t.into(), ..Default::default() };
     st.apps = vec![
         app("Microsoft.Windows.Explorer", "Explorer", ""),

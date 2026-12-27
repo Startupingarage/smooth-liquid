@@ -1,3 +1,4 @@
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 // Smooth Liquid. Added by Startupingarage on 2026-12-26. See CHANGES.md.
 // Smooth Liquid. Positions are in physical pixels relative to one display.
 // Only the background goes through the lens. Text and icons are composed later.
@@ -96,6 +97,15 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
     float3 tint = lerp(float3(0.95, 0.97, 1), float3(0.068, 0.079, 0.097), finish.y);
     float opacity = saturate(finish.x + 0.08 * pane + 0.06 * (1 - finish.y) - 0.02 * finish.w);
     color = lerp(saturate(lerp(gray.xxx, color, 1.18)), tint, opacity);
+    // Tone-map each blurred pixel towards the theme's neutral pole. A smooth
+    // shoulder leaves low-energy colours intact. The polished bevel is exempt.
+    float3 pole = (1 - finish.y).xxx;
+    float3 delta = color - pole;
+    float energy = sqrt(dot(delta * delta, float3(0.2126, 0.7152, 0.0722)));
+    float excess = max(energy - lerp(0.11, 0.17, finish.y), 0);
+    float compression = excess * excess / ((excess + 0.145) * max(energy, 0.001));
+    color -= delta * (compression * smoothstep(1.6 * scale, 6 * scale, depth));
+
     float facing = dot(n, float2(-0.49, -0.872));
     float gleam = pow(abs(facing), 5);
     float rim = exp2(-depth / (0.76 * scale)) * (0.22 + 0.55 * gleam);

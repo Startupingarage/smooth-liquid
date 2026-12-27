@@ -1,3 +1,4 @@
+// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
 // Smooth Liquid. Added by Startupingarage on 2026-12-26. See CHANGES.md.
 //! Per-display optics. Only the small blur targets are shared between panes.
 use super::{texture, Shape, Target};
@@ -299,6 +300,70 @@ mod tests {
         Ok(())
     }
 
+    // Sample the actual GPU output across both sides of one window, not the
+    // average wallpaper colour. Exercise the same geometry with and without refraction.
+    #[test]
+    fn mixed_backdrops_keep_text_legible() -> Result<()> {
+        use smooth_shapes::color::{rgb, Color, Palette};
+        let dev = device()?;
+        let ctx = unsafe { dev.GetImmediateContext()? };
+        let mut bytes = vec![255u8; 640 * 480 * 4];
+        for (i, p) in bytes.chunks_exact_mut(4).enumerate() {
+            let (x, y) = (i % 640, i / 640);
+            let bg = if y < 240 {
+                if x < 320 {
+                    [16, 16, 16]
+                } else {
+                    [255, 255, 255]
+                }
+            } else if x < 320 {
+                [255, 32, 16]
+            } else {
+                [32, 245, 255]
+            };
+            p[..3].copy_from_slice(&bg);
+        }
+        let source = texture(&dev, 640, 480, D3D11_BIND_SHADER_RESOURCE.0 as _, Some(&bytes))?;
+        let mut lens = Lens::new(&dev, &source, Some((0.3, true)))?;
+        let mut target = None;
+        let mut worst = [f32::MAX; 3];
+        for dark in [true, false] {
+            for tint in [0.30, 0.32, 0.62, 0.95] {
+                let pal = Palette::new(dark, rgb(0x5ab6e8), tint).for_widgets();
+                lens.tint = tint;
+                for edge in [true, false] {
+                    lens.edge_lens = edge;
+                    for (height, scale, dock) in [(384, 1.0, false), (60, 1.5, true)] {
+                        let shape = Shape { rect: rect(64., 48., 512., height as f32), radius: 30. };
+                        lens.render(&dev, &ctx, &mut target, shape, scale, dark, dock)?;
+                        let frame = pixels(&dev, &ctx, &target)?;
+                        let sample = |x: usize, y: usize| {
+                            let p = &frame[(512 * y + x) * 4..];
+                            rgb(u32::from_be_bytes([0, p[2], p[1], p[0]]))
+                        };
+                        if tint < 0.4 {
+                            assert!(sample(80, 24).luminance() + 0.04 < sample(420, 24).luminance(), "lost backdrop variation");
+                        }
+                        let over = |base: Color, ink: Color| base.mix(ink, ink.a);
+                        for y in (height / 4..height).step_by(height / 4) {
+                            for x in (24..488).step_by(8) {
+                                let bg = sample(x, y);
+                                for base in [bg, over(bg, pal.card), over(bg, pal.well)] {
+                                    for (i, ink) in [pal.text, pal.dim, pal.faint].into_iter().enumerate() {
+                                        worst[i] = worst[i].min(base.contrast(over(base, ink)));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("Worst main, secondary and hint contrast: {worst:?}");
+        assert!(worst[0] >= 6.0 && worst[1] >= 4.5 && worst[2] >= 4.5);
+        Ok(())
+    }
+
     /// A private, non-activating test window. No monitor, third-party windows
     /// or system permission changes are involved. No frames are written.
     #[test]
@@ -368,7 +433,9 @@ mod tests {
                     lens.render(&dev, &ctx, &mut output, shape, 1., true, true)?;
                     let pixels = pixels(&dev, &ctx, &output)?;
                     let level = pixels[((h / 2 * w + w / 2) * 4) as usize];
-                    if (bright && level > 140) || (!bright && level < 35) {
+                    // White behind dark glass should now land near 72/255, with black
+                    // near 9/255. Check both ends of this range to catch a bypassed shader.
+                    if (bright && (65..=82).contains(&level)) || (!bright && level < 18) {
                         eprintln!("Live test window through glass: {level}");
                         break;
                     }
