@@ -2,7 +2,7 @@
 
 Плавающая панель задач для **Windows 11 x64** и **Windows 10 22H2 x64**. На панели есть меню «Пуск», управление музыкой, календарь и показатели системы. Зеленая папка открывает встроенный файловый менеджер RustyFiles.
 
-**[Скачать Smooth Liquid 0.5.14 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.14/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.14) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.14/SHA256SUMS.txt)
+**[Скачать Smooth Liquid 0.5.15 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.15/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.15) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.15/SHA256SUMS.txt)
 
 Для установки нужен только **Smooth-Liquid-Setup.exe** (60 МБ). Все модули уже внутри. Права администратора и учетная запись GitHub не требуются.
 
@@ -19,7 +19,7 @@
 
 ## Установка и первый запуск
 
-1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.14/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
+1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.15/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
 2. Запустите EXE. В режиме **Попробовать без установки** панель задач Windows и ее сочетания клавиш остаются на месте.
 3. Для постоянной работы выберите **Установить и запустить**. Если уже пробуете программу, сначала закройте пробную версию и снова откройте EXE. Ярлык **Smooth Liquid** появится в меню «Пуск».
 
@@ -38,13 +38,13 @@
 Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
 ```
 
-Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.14/SHA256SUMS.txt).
+Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.15/SHA256SUMS.txt).
 
 </details>
 
-## Что нового в 0.5.14
+## Что нового в 0.5.15
 
-Исправлено мерцание фона в **RustyFiles**. При выборе папки в боковом меню или переключении вкладок яркость стекла теперь остается стабильной. Подсветка по-прежнему плавно перемещается. Исправление работает в темной и светлой темах.
+В **RustyFiles** стало проще читать сведения о файлах и папках. Раньше на контрастном фоне по краям подсказки появлялись цветные завитки. Теперь стекло преломляет фон только у самой рамки. Размытие и тонировка внутри карточки сохранены.
 
 Если RustyFiles был открыт во время обновления, дождитесь завершения операций с файлами, закройте его окна и снова откройте зеленую папку на панели.
 
@@ -165,9 +165,9 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ## English
 
-[Download Smooth Liquid 0.5.14 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.14/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.14/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
+[Download Smooth Liquid 0.5.15 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.15/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.15/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
 
-**0.5.14** fixes a brief flash behind RustyFiles when you select a folder in the sidebar or switch tabs. Live glass keeps its tint in both dark and light themes. If RustyFiles was open during the update, finish any file transfers, close its windows and reopen it from the green folder on the bar.
+**0.5.15** keeps the glass effect at the edge of file and folder tooltips in RustyFiles. Bright bands in the background no longer curl into the text area. If RustyFiles was open during the update, finish any file transfers, close its windows and reopen it from the green folder on the bar.
 
 **Automatic updates** from GitHub Releases are enabled for new profiles. Existing profiles keep their current settings. To change either switch, open **Settings → Updates**. Trial sessions require manual installation.
 

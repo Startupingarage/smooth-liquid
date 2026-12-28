@@ -1,3 +1,18 @@
+diff --git a/crates/rf-app/src/hover_tip.rs b/crates/rf-app/src/hover_tip.rs
+index 7feb8a9..f44eb46 100644
+--- a/crates/rf-app/src/hover_tip.rs
++++ b/crates/rf-app/src/hover_tip.rs
+@@ -642,6 +642,10 @@ impl HoverTipView {
+     /// Shown: the glass goes on when the window it belongs to shows glass, and comes off when that window no longer does.
+     fn on_shown(&mut self, hwnd: isize, dark: bool, liquid: bool, cx: &mut Context<Self>) {
+         if liquid && self.glass.is_none() {
++            // The window-sized rim folds the background over the metadata on small cards.
++            if crate::liquid_style::managed() && crate::settings::glass_available() {
++                rf_win::glass::set_tooltip_rim(hwnd);
++            }
+             self.glass = Some(PopupGlass::start(hwnd, dark));
+             self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.glass.as_mut()));
+         } else if !liquid && self.glass.is_some() {
 diff --git a/crates/rf-app/src/lib.rs b/crates/rf-app/src/lib.rs
 index 2288e40..81982da 100644
 --- a/crates/rf-app/src/lib.rs
@@ -139,6 +154,23 @@ index dc4d467..758b16d 100644
  }
 
  /// Pass 3: the glass into `rtv`, which is `geo.w` x `geo.h`.
+diff --git a/crates/rf-glass/src/lib.rs b/crates/rf-glass/src/lib.rs
+index 97fbca8..45eb775 100644
+--- a/crates/rf-glass/src/lib.rs
++++ b/crates/rf-glass/src/lib.rs
+@@ -474,6 +474,12 @@ pub fn set_rim_cap(hwnd: isize, cap: Option<f32>) {
+     }
+ }
+
++/// Keep the refracting edge inside a tooltip's padding, even at high DPI.
++/// Set before attachment so the first frame uses the same rim as subsequent frames.
++pub fn set_tooltip_rim(hwnd: isize) {
++    set_rim_cap(hwnd, Some(4.0));
++}
++
+ /// Engine side: the cap this window asked for.
+ pub(crate) fn rim_cap(hwnd: isize) -> Option<f32> {
+     RIM_CAPS.lock().unwrap_or_else(|p| p.into_inner()).get(&hwnd).copied()
 diff --git a/crates/rf-glass/src/look_tests.rs b/crates/rf-glass/src/look_tests.rs
 index b25053c..e7b6b1b 100644
 --- a/crates/rf-glass/src/look_tests.rs
@@ -152,13 +184,57 @@ index b25053c..e7b6b1b 100644
          bezel: 0.421,
          max_bezel: 44.0,
 diff --git a/crates/rf-glass/src/tests.rs b/crates/rf-glass/src/tests.rs
-index d7b6937..95cb068 100644
+index d7b6937..1c80c53 100644
 --- a/crates/rf-glass/src/tests.rs
 +++ b/crates/rf-glass/src/tests.rs
-@@ -82,6 +82,80 @@ pub(super) fn drivers() -> [bool; 2] {
+@@ -82,6 +82,124 @@ pub(super) fn drivers() -> [bool; 2] {
      [false, true] // hardware (or WARP if there is none), then WARP forced
  }
 
++#[test]
++fn liquid_item_tip_keeps_stripes_straight_inside_the_padding() {
++    if !can_draw() {
++        return;
++    }
++    // A folder tip over a bright horizontal band. The full window's wide rim used to
++    // fold the band into both right corners, well past the card's 10 x 8 DIP padding.
++    let hwnd = -0x51_710;
++    super::set_tooltip_rim(hwnd);
++    let cap = super::rim_cap(hwnd);
++    super::set_rim_cap(hwnd, None);
++    for warp in drivers() {
++        for scale in [1.0, 1.25, 2.0] {
++            let dp = |n: f32| (n * scale).round() as u32;
++            let (w, h, pad) = (dp(350.0), dp(134.0), dp(64.0));
++            let (sw, sh) = (w + 2 * pad, h + 2 * pad);
++            let pixels = picture(sw, sh, |_, y| if (pad + h / 4..pad + 3 * h / 4).contains(&y) { [225, 48, 16] } else { [18, 19, 26] });
++            let geo = Geometry { w, h, origin: (pad as i32, pad as i32), scale, radius_px: 4.0 * scale, cut_corners: true, shape: None, shadow: None };
++            for dark in [true, false] {
++                for refraction in [37.0, 100.0] {
++                    let params = LookParams { tint: 57.0, frost: 62.0, refraction, saturation: 62.0 };
++                    let look = Look { liquid: true, ..Look::regular(dark, &params) }.sized(h as f32 / scale).rim_capped(cap);
++                    let frame = with_renderer(warp, |r| unsafe { gpu::render_on(r, &pixels, sw, sh, &geo, &look) }).unwrap();
++                    let mut delta = 0;
++                    for y in dp(8.0)..h - dp(8.0) {
++                        let mid = px(&frame, w, w / 2, y);
++                        for d in dp(10.0)..dp(48.0) {
++                            for x in [d, w - 1 - d] {
++                                let side = px(&frame, w, x, y);
++                                for i in 0..3 {
++                                    delta = delta.max(side[i].abs_diff(mid[i]));
++                                }
++                            }
++                        }
++                    }
++                    eprintln!("Liquid tip warp={warp} dpi={scale} dark={dark} refraction={refraction} delta={delta}");
++                    assert!(delta <= 2, "a straight stripe curled into the tip content by {delta} levels");
++                    assert_ne!(px(&frame, w, w / 2, dp(12.0)), px(&frame, w, w / 2, h / 2), "the backdrop must still show through");
++                }
++            }
++        }
++    }
++}
++
 +#[test]
 +fn liquid_sidebar_navigation_keeps_cached_glass_stable() {
 +    use windows::Win32::Graphics::{Direct3D11::D3D11_BIND_RENDER_TARGET, Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM as FORMAT};
