@@ -83,7 +83,7 @@ index a395f26..aa4be23 100644
              {
                  // Subtle monochrome Acrylic micro-noise (+/- 1.0%, Interleaved Gradient Noise)
 diff --git a/crates/rf-glass/src/gpu.rs b/crates/rf-glass/src/gpu.rs
-index dc4d467..adb907a 100644
+index dc4d467..758b16d 100644
 --- a/crates/rf-glass/src/gpu.rs
 +++ b/crates/rf-glass/src/gpu.rs
 @@ -36,6 +36,7 @@ const GUARD_WIDTH: u32 = 160;
@@ -107,15 +107,38 @@ index dc4d467..adb907a 100644
              // The preset's rim (thickness 1.188, at most 30.6 px wide, 35 % of the frost at the edge) bent the backdrop too little to be
              // noticed on a window (more bending at the edges was wanted). Wider, thicker and with less frost on it: the edge now reads the
              // backdrop from up to about 77 px further in (was 39) and shows it almost sharp.
-@@ -930,6 +936,8 @@ pub(super) unsafe fn prep_with(r: &Renderer, region: &Region, src: &Source, extr
+@@ -853,6 +859,13 @@ pub(super) struct Prepared {
+ }
+
+ impl Prepared {
++    // The downsample pass uses pass.y for texel size. Both fresh and cached draws
++    // must supply the Liquid filter flag before the glass is drawn, even when only a lens moved.
++    fn for_glass(mut cb: Cb, look: &Look) -> Self {
++        cb.pass[1] = look.liquid as u8 as f32;
++        Self { cb }
++    }
++
+     /// Puts the lenses into the constant buffer of the glass pass (the prep passes do not use them).
+     pub(super) fn set_lenses(&mut self, look: &Look, lenses: &LensList) {
+         let (l, cb) = (&look.lens, &mut self.cb);
+@@ -881,7 +894,7 @@ impl Prepared {
+ /// A draw for a backdrop that is still the one `prep` last put into the region (only the lenses moved): the constant buffer, without
+ /// the copy and the pyramid passes.
+ pub(super) fn reuse(region: &Region, src: &Source, geo: &Geometry, look: &Look) -> Prepared {
+-    Prepared { cb: make_cb(geo, look, src.desktop_size(), region, false) }
++    Prepared::for_glass(make_cb(geo, look, src.desktop_size(), region, false), look)
+ }
+
+ /// Passes 1 and 2: copy the glass rectangle plus padding out of the source, then build the blur pyramid.
+@@ -930,7 +943,7 @@ pub(super) unsafe fn prep_with(r: &Renderer, region: &Region, src: &Source, extr
          cb.pass = [1.0 / sw as f32, 1.0 / sh as f32, dw as f32, dh as f32];
          r.pass(&r.ps_down, &region.rtv[m], dw, dh, &region.srv[m - 1], &cb);
      }
-+    // After the final downsample the glass pass owns the pass-specific constants.
-+    cb.pass[1] = look.liquid as u8 as f32;
-     Prepared { cb }
+-    Prepared { cb }
++    Prepared::for_glass(cb, look)
  }
 
+ /// Pass 3: the glass into `rtv`, which is `geo.w` x `geo.h`.
 diff --git a/crates/rf-glass/src/look_tests.rs b/crates/rf-glass/src/look_tests.rs
 index b25053c..e7b6b1b 100644
 --- a/crates/rf-glass/src/look_tests.rs
@@ -129,13 +152,51 @@ index b25053c..e7b6b1b 100644
          bezel: 0.421,
          max_bezel: 44.0,
 diff --git a/crates/rf-glass/src/tests.rs b/crates/rf-glass/src/tests.rs
-index d7b6937..807b23d 100644
+index d7b6937..95cb068 100644
 --- a/crates/rf-glass/src/tests.rs
 +++ b/crates/rf-glass/src/tests.rs
-@@ -82,6 +82,42 @@ pub(super) fn drivers() -> [bool; 2] {
+@@ -82,6 +82,80 @@ pub(super) fn drivers() -> [bool; 2] {
      [false, true] // hardware (or WARP if there is none), then WARP forced
  }
 
++#[test]
++fn liquid_sidebar_navigation_keeps_cached_glass_stable() {
++    use windows::Win32::Graphics::{Direct3D11::D3D11_BIND_RENDER_TARGET, Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM as FORMAT};
++    if !can_draw() {
++        return;
++    }
++    let (w, h) = (480, 256);
++    let geo = Geometry { w, h, origin: (0, 0), scale: 1.0, radius_px: 8.0, cut_corners: false, shape: None, shadow: None };
++    let pixels = picture(w, h, |x, _| if x < w / 2 { [17, 72, 152] } else { [255; 3] });
++    for warp in drivers() {
++        with_renderer(warp, |r| unsafe {
++            let src = Source::new(&r.g, w, h, Some(&pixels)).unwrap();
++            let region = Region::new(&r.g, w, h, region_pad(geo.scale)).unwrap();
++            let off = gpu::tex2d(&r.g, w, h, 1, FORMAT, D3D11_BIND_RENDER_TARGET.0 as u32).unwrap();
++            let rtv = gpu::rtv_mip(&r.g, &off, FORMAT, 0).unwrap();
++            for dark in [true, false] {
++                let look = Look { liquid: true, ..Look::regular(dark, &LookParams { tint: 57.0, frost: 62.0, refraction: 37.0, saturation: 62.0 }) };
++                let draw = |mut p: gpu::Prepared, y| {
++                    let lens = gpu::LensDraw { rect: [12.0, y, 188.0, 38.0], clip: [0.0, 0.0, 208.0, h as f32], radius: 16.0, opacity: 1.0 };
++                    p.set_lenses(&look, &gpu::LensList::from_draws([lens]));
++                    gpu::glass_pass(r, &region, &p, &geo, &rtv);
++                    gpu::readback(&r.g, &off, w, h, 4).unwrap()
++                };
++                // The live engine reuses the blur while the sidebar selection travels, then refreshes it.
++                let first = draw(prep(r, &region, &src, &geo, &look, false), 36.0);
++                let cached = draw(gpu::reuse(&region, &src, &geo, &look), 152.0);
++                let fresh = draw(prep(r, &region, &src, &geo, &look, false), 152.0);
++                let background = |frame: &[u8]| px(frame, w, 360, 128);
++                let changed = cached.chunks_exact(4).zip(fresh.chunks_exact(4)).filter(|(a, b)| a != b).count();
++                eprintln!("Liquid navigation dark={dark} warp={warp} bg={:?}/{:?}/{:?} mismatched pixels={changed}", background(&first), background(&cached), background(&fresh));
++                assert_eq!(background(&first), background(&cached), "moving the lens changed the background");
++                assert_eq!(changed, 0, "reuse and fresh draws must also agree inside the lens");
++                assert!(first != fresh, "the selection must actually move");
++            }
++        });
++    }
++}
++
 +#[test]
 +fn liquid_keeps_text_legible_over_mixed_backgrounds() {
 +    if !can_draw() {
