@@ -1,4 +1,4 @@
-Smooth Liquid 0.5.10
+Smooth Liquid 0.5.11
 Based on Smooth 0.5.0 (42bcc18a8b64c7e0c5b82c5d0191aff53a04daea).
 Copyright (c) 2026 Smooth contributors. Changes (c) 2026 Startupingarage.
 The application is distributed under GPL-3.0-only. See LICENSE.txt in the application folder or LICENSE in the source tree.

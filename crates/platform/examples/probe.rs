@@ -1,3 +1,4 @@
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! Print what the modules see. `cargo run -p smooth-platform --example probe -- wins apps`
 use smooth_platform::*;
 use std::time::Instant;
@@ -96,10 +97,13 @@ fn main() {
                 }
             ),
             "notes" => {
-                let _tx = notify::start(std::sync::Arc::new(|e| match e {
-                    notify::Event::Denied => println!("denied"),
-                    notify::Event::All(v, new) => println!("{} notes from {:?}, new {new:?}", v.len(), v.iter().map(|n| &n.app).collect::<Vec<_>>()),
-                }));
+                let _tx = notify::start(
+                    std::sync::Arc::new(|e| match e {
+                        notify::Event::Denied => println!("denied"),
+                        notify::Event::All(v, new) => println!("{} notes from {:?}, new {new:?}", v.len(), v.iter().map(|n| &n.app).collect::<Vec<_>>()),
+                    }),
+                    true,
+                );
                 wait(2500);
             }
             "files" => {

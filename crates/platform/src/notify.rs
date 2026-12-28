@@ -1,3 +1,4 @@
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! Notifications that other apps show.
 use crate::sqlite::Db;
 use crate::Post;
@@ -6,7 +7,7 @@ use std::collections::HashSet;
 use std::ffi::CStr;
 use std::path::Path;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
@@ -33,6 +34,7 @@ pub enum Event {
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Cmd {
+    Watch(bool),
     Look,
     Remove(u32),
     Clear,
@@ -44,8 +46,7 @@ pub enum Cmd {
 /// from the last time.
 fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
     const ONE: &CStr = c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
-    let dir = std::env::var_os("LOCALAPPDATA")?;
-    let db = Db::open(&Path::new(&dir).join(r"Microsoft\Windows\Notifications\wpndatabase.db"))?;
+    let db = database()?;
     let mut out = vec![];
     for id in ids {
         let Some([xml, sender, at]) = db.rows(ONE, *id as i64)?.pop().and_then(|r| <[String; 3]>::try_from(r).ok()) else { continue };
@@ -90,61 +91,205 @@ fn ask(n: &UserNotification) -> Result<Note> {
     })
 }
 
-pub fn start(post: Post<Event>) -> Sender<Cmd> {
+fn database() -> Option<Db> {
+    let dir = std::env::var_os("LOCALAPPDATA")?;
+    Db::open(&Path::new(&dir).join(r"Microsoft\Windows\Notifications\wpndatabase.db"))
+}
+
+// GetNotificationsAsync can make WpnUserService rewrite megabytes, even for
+// an unchanged list. Probe only toast metadata through the existing read-only
+// connection. Windows still decides which IDs we can actually read.
+type Stamp = Vec<Vec<String>>;
+fn stamp() -> Option<Stamp> {
+    database()?.rows(c"SELECT Id, ArrivalTime, DataVersion FROM Notification WHERE Type='toast' ORDER BY Id, ArrivalTime", 0)
+}
+
+#[derive(Default)]
+struct Refresh {
+    stamp: Option<Stamp>,
+    checked: Option<Instant>,
+    retry: Option<Instant>,
+}
+
+impl Refresh {
+    fn needed(&self, stamp: &Option<Stamp>, explicit: bool, now: Instant) -> bool {
+        if let Some(deadline) = self.retry {
+            return now >= deadline;
+        }
+        let Some(last) = self.checked else { return true };
+        match (&self.stamp, stamp) {
+            // Opening Home checks the stamp immediately. It must not force a
+            // WinRT fetch when the previous snapshot is still current.
+            (Some(old), Some(new)) => old != new,
+            (None, Some(_)) => true,
+            // A locked database or an unknown schema still allows a bounded
+            // fallback. Repeated UI requests must respect a cooldown, too.
+            (_, None) => now.duration_since(last) >= Duration::from_secs(if explicit { 30 } else { 300 }),
+        }
+    }
+
+    fn complete(&mut self, stamp: Option<Stamp>, now: Instant) {
+        self.stamp = stamp;
+        self.checked = Some(now);
+        self.retry = None;
+    }
+}
+
+pub fn start(post: Post<Event>, mut enabled: bool) -> Sender<Cmd> {
     let (tx, rx) = channel();
     crate::util::thread("notifications", move || {
         let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
         let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
-        if !allowed(l.GetAccessStatus()) && !allowed(l.RequestAccessAsync().and_then(|a| a.join())) {
-            post(Event::Denied);
-        }
+        let mut requested = false;
+        let mut denied = false;
         let mut last: Vec<Note> = vec![];
-        // What there was at the last look, words or not.
-        let (mut looked, mut late): (Vec<u32>, u32) = (vec![], 0);
+        let mut late: u32 = 0;
         let mut seen: Option<HashSet<u32>> = None;
+        let mut refresh = Refresh::default();
+        let mut delay = Duration::from_millis(1500);
         loop {
-            // The change event only works for packaged apps, so look every now and then.
-            // One look costs well under a millisecond when nothing changed.
-            match rx.recv_timeout(Duration::from_millis(1500)) {
-                Ok(Cmd::Remove(id)) => {
+            let cmd = if enabled {
+                match rx.recv_timeout(delay) {
+                    Ok(c) => Some(c),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            } else {
+                let Ok(c) = rx.recv() else { break };
+                Some(c)
+            };
+            if let Some(Cmd::Watch(on)) = cmd {
+                enabled = on;
+                if !on {
+                    refresh = Refresh::default();
+                    last.clear();
+                    seen = None;
+                    late = 0;
+                    post(Event::All(vec![], vec![]));
+                }
+            }
+            if !enabled {
+                continue;
+            }
+            if !allowed(l.GetAccessStatus()) && (requested || !allowed(l.RequestAccessAsync().and_then(|a| a.join()))) {
+                requested = true;
+                delay = Duration::from_secs(30);
+                if !denied {
+                    denied = true;
+                    refresh = Refresh::default();
+                    seen = None;
+                    late = 0;
+                    last.clear();
+                    post(Event::All(vec![], vec![]));
+                    post(Event::Denied);
+                }
+                continue;
+            }
+            requested = true;
+            delay = Duration::from_secs(2);
+            // The UI dismisses optimistically. Reconcile even if Windows
+            // rejected a removal and its metadata therefore stayed the same.
+            let reconcile = match cmd {
+                Some(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
+                    true
                 }
-                Ok(Cmd::Clear) => {
+                Some(Cmd::Clear) => {
                     let _ = l.ClearNotifications();
+                    true
                 }
-                Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => {}
-                Err(_) => break,
-            }
-            if !allowed(l.GetAccessStatus()) {
+                _ => false,
+            };
+            let current = stamp();
+            if !reconcile && !refresh.needed(&current, matches!(cmd, Some(Cmd::Look)), Instant::now()) {
                 continue;
             }
-            let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) else { continue };
+            let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) else {
+                refresh.retry = Some(Instant::now() + Duration::from_secs(60));
+                continue;
+            };
             let ids: Vec<u32> = (&list).into_iter().filter_map(|n| n.Id().ok()).collect();
-            if seen.is_some() && ids.len() == looked.len() && ids.iter().all(|i| looked.contains(i)) {
-                continue;
-            }
             let mut now = match read(&ids, &last) {
                 Some(v) => v,
-                None if late < 5 => {
+                None if late < 2 => {
                     late += 1;
+                    refresh.retry = Some(Instant::now() + Duration::from_secs(5 * late as u64));
                     continue;
                 }
                 None => list.into_iter().filter_map(|n| ask(&n).ok()).collect(),
             };
-            // One that is not written down yet is there the next time. If it never is, that is that.
-            late = if now.len() < ids.len() && late < 5 { late + 1 } else { 0 };
-            looked = if late == 0 { ids } else { vec![] };
+            // Store the pre-fetch stamp so a change during the call is not lost.
+            refresh.complete(current, Instant::now());
+            if now.len() < ids.len() && late < 2 {
+                late += 1;
+                refresh.retry = Some(Instant::now() + Duration::from_secs(5 * late as u64));
+            } else {
+                late = 0;
+            }
             now.retain(|n| !n.title.is_empty() || !n.body.is_empty());
             now.sort_by_key(|n| std::cmp::Reverse(n.at));
             let ids: HashSet<u32> = now.iter().map(|n| n.id).collect();
-            // What was there before we started is not news.
             let new = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
+            let first = seen.is_none();
             seen = Some(ids);
-            if now != last {
+            if first || now != last || denied || reconcile {
+                denied = false;
                 last = now.clone();
                 post(Event::All(now, new));
             }
         }
     });
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn row(id: &str, version: &str) -> Option<Stamp> {
+        Some(vec![vec![id.into(), "100".into(), version.into()]])
+    }
+    #[test]
+    fn unchanged_toasts_skip_winrt_even_after_a_day() {
+        let t = Instant::now();
+        let mut r = Refresh::default();
+        assert!(r.needed(&Some(vec![]), false, t));
+        r.complete(Some(vec![]), t);
+        assert!(!r.needed(&Some(vec![]), false, t + Duration::from_secs(86400)));
+        assert!(r.needed(&row("11", "1"), false, t));
+        r.complete(row("11", "1"), t);
+        for n in 1..=600 {
+            assert!(!r.needed(&row("11", "1"), false, t + Duration::from_secs(n * 2)));
+        }
+        assert!(r.needed(&row("11", "2"), false, t));
+        assert!(r.needed(&row("22", "1"), false, t));
+        assert!(r.needed(&Some(vec![]), false, t));
+    }
+    #[test]
+    fn opening_home_never_refetches_an_unchanged_snapshot() {
+        let t = Instant::now();
+        let mut r = Refresh::default();
+        r.complete(row("11", "1"), t);
+        for seconds in [1, 30, 60, 300, 3600, 86400] {
+            let when = t + Duration::from_secs(seconds);
+            assert!(!r.needed(&row("11", "1"), true, when));
+            assert!(r.needed(&row("11", "2"), true, when));
+        }
+    }
+    #[test]
+    fn locked_database_and_failed_queries_never_hot_loop() {
+        let t = Instant::now();
+        let mut r = Refresh::default();
+        r.complete(row("11", "1"), t);
+        assert!(!r.needed(&None, false, t + Duration::from_secs(2)));
+        r.complete(None, t);
+        assert!(r.needed(&row("11", "1"), false, t + Duration::from_secs(4)));
+        assert!(!r.needed(&None, true, t + Duration::from_secs(29)));
+        assert!(r.needed(&None, true, t + Duration::from_secs(30)));
+        assert!(!r.needed(&None, false, t + Duration::from_secs(299)));
+        assert!(r.needed(&None, false, t + Duration::from_secs(300)));
+        r.retry = Some(t + Duration::from_secs(60));
+        assert!(!r.needed(&row("12", "1"), false, t + Duration::from_secs(58)));
+        assert!(!r.needed(&None, true, t + Duration::from_secs(59)));
+        assert!(r.needed(&row("12", "1"), false, t + Duration::from_secs(60)));
+    }
 }

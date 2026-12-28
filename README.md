@@ -2,7 +2,7 @@
 
 Плавающая панель задач для **Windows 11 x64** и **Windows 10 22H2 x64**. На панели есть меню «Пуск», управление музыкой, календарь и показатели системы. Зеленая папка открывает встроенный файловый менеджер RustyFiles.
 
-**[Скачать Smooth Liquid 0.5.10 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.10/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.10) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.10/SHA256SUMS.txt)
+**[Скачать Smooth Liquid 0.5.11 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.11/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.11) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.11/SHA256SUMS.txt)
 
 Для установки нужен только **Smooth-Liquid-Setup.exe** (60 МБ). Все модули уже внутри. Права администратора и учетная запись GitHub не требуются.
 
@@ -19,7 +19,7 @@
 
 ## Установка и первый запуск
 
-1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.10/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
+1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.11/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
 2. Запустите EXE. В режиме **Попробовать без установки** панель задач Windows и ее сочетания клавиш остаются на месте.
 3. Для постоянной работы выберите **Установить и запустить**. Если уже пробуете программу, сначала закройте пробную версию и снова откройте EXE. Ярлык **Smooth Liquid** появится в меню «Пуск».
 
@@ -36,11 +36,19 @@
 Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
 ```
 
-Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.10/SHA256SUMS.txt).
+Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.11/SHA256SUMS.txt).
 
 </details>
 
-## Что меняется в 0.5.10
+## Что исправлено в 0.5.11
+
+В предыдущих версиях Liquid каждые полторы секунды запрашивал у Windows весь список уведомлений. На некоторых компьютерах из-за этого служба уведомлений постоянно записывала данные на диск даже при отсутствии новых сообщений.
+
+Теперь Liquid проверяет метки изменений. Пока список не меняется, открытие панели и фоновая проверка обходятся без повторной загрузки уведомлений. Если Windows временно не дает прочитать метки, Liquid переходит на редкую сверку.
+
+Для перехода с 0.5.10 откройте **Настройки → Обновления → Проверить сейчас** или запустите установщик поверх текущей версии. Настройки сохранятся. Очищать историю и перезапускать службы Windows не требуется.
+
+## Стекло и совместимость
 
 - **Windows 10** · Стекло панели показывает рабочий стол или обои. Захват окон отключен, запрос на захват без рамки не появляется. В RustyFiles доступен матовый фон. При выключенной прозрачности он становится сплошным.
 - **Windows 11** · Сохраняется живое преломление окон под панелью. Для RustyFiles можно отдельно выбрать автоматический режим, живое или матовое стекло.
@@ -155,7 +163,9 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ## English
 
-[Download Smooth Liquid 0.5.10 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.10/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.10/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
+[Download Smooth Liquid 0.5.11 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.11/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.11/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
+
+**0.5.11 fixes excessive disk writes** caused by repeatedly requesting the full Windows notification list. Update through Settings or run the installer over your current version. Your settings are preserved.
 
 Smooth Liquid is an independent fork of Smooth. The unsigned installer includes RustyFiles and runs without administrator privileges. Quit any running copy of the original Smooth. Choose **Try without installing** or **Install and start**. To restore the Windows taskbar, right-click the clock and choose **Quit**.
 

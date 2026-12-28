@@ -238,6 +238,10 @@ pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
 }
 
+fn needs_notifications(cfg: &Config) -> bool {
+    cfg.home.notifications || cfg.alerts.in_pill || cfg.alerts.codes
+}
+
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
@@ -266,7 +270,7 @@ impl App {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net)),
-            notes: notify::start(link.post(Msg::Notes)),
+            notes: notify::start(link.post(Msg::Notes), needs_notifications(&st.cfg)),
             light: power::brightness(link.post(Msg::Screens)),
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
@@ -1790,6 +1794,9 @@ impl App {
             What::Files => self.file_action(crate::files::Action::Visit(self.st.files.place.clone())),
             What::Clips => self.open_clips(),
             What::Home | What::Calendar => {
+                if *w == What::Home && self.st.cfg.home.notifications {
+                    let _ = self.to.notes.send(notify::Cmd::Look);
+                }
                 self.st.now = util::local_now();
                 self.st.day = self.st.today();
             }
@@ -2292,6 +2299,9 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+        }
+        if needs_notifications(&was) != needs_notifications(&now) {
+            let _ = self.to.notes.send(notify::Cmd::Watch(needs_notifications(&now)));
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
