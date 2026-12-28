@@ -3,6 +3,7 @@
 param(
     [switch]$Offline,
     [switch]$StandaloneGnu,
+    [string]$RustyFilesBundle,
     [ValidateRange(1,64)][int]$Jobs = 3,
     [string]$Destination = (Join-Path $PSScriptRoot '..\dist')
 )
@@ -10,13 +11,20 @@ $ErrorActionPreference = 'Stop'
 $root = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
 $destination = [IO.Path]::GetFullPath($Destination)
 $previous = @{}
-foreach ($key in 'WINDRES','SMOOTH_WINDRES_REAL','CARGO_ENCODED_RUSTFLAGS') {
+foreach ($key in 'WINDRES','SMOOTH_WINDRES_REAL','CARGO_ENCODED_RUSTFLAGS','SMOOTH_RF_PAYLOAD') {
     $previous[$key] = [Environment]::GetEnvironmentVariable($key,'Process')
 }
 
-& (Join-Path $PSScriptRoot 'Prepare-Modules.ps1') -Offline:$Offline
+if ($RustyFilesBundle) {
+    $RustyFilesBundle = (Get-Item -LiteralPath $RustyFilesBundle).FullName
+    foreach ($name in 'manager.txt','rustyfiles.deflate') {
+        if (!(Test-Path -LiteralPath (Join-Path $RustyFilesBundle $name) -PathType Leaf)) { throw 'Prepare the Liquid manager bundle first.' }
+    }
+}
+& (Join-Path $PSScriptRoot 'Prepare-Modules.ps1') -Offline:$Offline -CustomRustyFiles:([bool]$RustyFilesBundle)
 Push-Location -LiteralPath $root
 try {
+    $env:SMOOTH_RF_PAYLOAD = if ($RustyFilesBundle) { $RustyFilesBundle } else { $null }
     $target = if ($env:CARGO_TARGET_DIR) { [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR) } else { Join-Path $root 'target' }
     $toolchain = & rustc -Vv
     if ($LASTEXITCODE -ne 0 -or !($toolchain -match '^host: x86_64-pc-windows-(gnu|msvc)$')) {

@@ -1,0 +1,42 @@
+diff --git a/crates/rf-app/src/lib.rs b/crates/rf-app/src/lib.rs
+index 2288e40..81982da 100644
+--- a/crates/rf-app/src/lib.rs
++++ b/crates/rf-app/src/lib.rs
+@@ -126,6 +126,8 @@ mod ui_stall;
+ mod settings_find;
+ mod places;
+ mod settings;
++#[cfg(windows)]
++mod liquid_style;
+ mod sidebar_groups;
+ #[cfg(windows)]
+ mod shellless;
+@@ -1803,6 +1805,10 @@ pub fn main() {
+         }
+         settings::apply_window_theme(cx);
+         settings::prewarm_icon_pack(cx);
++        #[cfg(windows)]
++        if !dock {
++            liquid_style::start(cx);
++        }
+         cx.set_global(tags::load());
+         cx.set_global(stopped_drives::StoppedDrives::default());
+         // (the file manager alone tidies the tags: the dock process has its own copy of them, and one writer is enough)
+diff --git a/crates/rf-app/src/look/app.rs b/crates/rf-app/src/look/app.rs
+index 684b3cf..2a4f54f 100644
+--- a/crates/rf-app/src/look/app.rs
++++ b/crates/rf-app/src/look/app.rs
+@@ -151,8 +151,12 @@ fn handle(msg: Msg, cx: &mut App) {
+         Msg::Reload => {
+             cx.set_global(LookSettings::load());
+             // rustyfiles' settings too: language, theme, and whether it has a tray icon
++            let managed = crate::liquid_style::managed();
++            if managed {
++                crate::themes::set("");
++            }
+             let settings = crate::settings::Settings::load();
+-            let changed = crate::settings::window_theme_changed(cx.global::<crate::settings::Settings>(), &settings);
++            let changed = managed || crate::settings::window_theme_changed(cx.global::<crate::settings::Settings>(), &settings);
+             cx.set_global(settings);
+             if changed {
+                 crate::settings::apply_window_theme(cx);

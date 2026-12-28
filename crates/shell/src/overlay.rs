@@ -311,17 +311,20 @@ impl Overlay {
 
     /// Glass made of a lens over the wallpaper; `None` for live blur or a plain colour.
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&(Rc<Bitmap>, Rc<Bitmap>)>) -> Result<()> {
+        let host = smooth_platform::util::win11();
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
             Some((b, soft)) => Backdrop::Wallpaper(b.clone(), soft.clone(), !motion.reduced),
-            None => Backdrop::Live,
+            None if host => Backdrop::Live,
+            None => Backdrop::Solid,
         };
         self.previous.clear();
         self.live = match &backdrop {
             Backdrop::Wallpaper(base, _, _) if std::env::var_os("SMOOTH_NO_GPU").is_none() => {
                 let look = &st.cfg.look;
                 let widgets = (look.glass == smooth_core::config::Glass::Widgets).then_some((look.tint, look.edge_lens));
-                match smooth_compose::live::Live::new(&self.gfx, base.clone(), widgets, look.request_borderless) {
+                let policy = smooth_compose::live::CapturePolicy::for_display(host, look.request_borderless);
+                match smooth_compose::live::Live::new(&self.gfx, base.clone(), widgets, policy) {
                     Ok(l) => Some(l),
                     Err(e) => {
                         if self.diagnostics.is_some() {
@@ -335,6 +338,7 @@ impl Overlay {
         };
         self.style = GlassStyle::new(backdrop, self.scale);
         self.style.gpu = self.live.is_some();
+        self.style.host_backdrop = host;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
@@ -975,7 +979,7 @@ impl Overlay {
             let matte = mode.matte(&surface.what);
             let was_matte = !surface.glass.uses_lens();
             if matte && (!was_matte || mode != self.lens_mode) {
-                let style = GlassStyle::new(Backdrop::Live, self.scale);
+                let style = GlassStyle::new(if self.style.host_backdrop { Backdrop::Live } else { Backdrop::Solid }, self.scale);
                 surface.glass.style(&style, &mode.palette(st.pal)).or_else(|_| surface.glass.style(&GlassStyle::new(Backdrop::Solid, self.scale), &st.pal))?;
             } else if !matte && was_matte {
                 surface.glass.style(&self.style, &st.pal)?;
@@ -1028,7 +1032,7 @@ impl Overlay {
         let shapes: Vec<_> = glasses.iter().map(|(g, _)| g.target()).collect();
         let mut sources: Vec<Source> = Vec::new();
         for w in &st.wins {
-            if shapes.is_empty() {
+            if shapes.is_empty() || !live.accepts_windows() {
                 break;
             }
             if w.minimized || w.pid == std::process::id() {

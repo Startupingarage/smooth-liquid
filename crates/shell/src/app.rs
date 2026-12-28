@@ -2684,6 +2684,45 @@ fn win_panels_over_fullscreen() -> Result<()> {
                 std::thread::sleep(Duration::from_millis(50));
             };
             eprintln!("Win+E opened the embedded {name}");
+            if primary && option_env!("SMOOTH_RF_PAYLOAD").is_some() {
+                let profile = util::data_dir().join("modules/rustyfiles/profile");
+                let logfile = profile.join("rustyfiles.log");
+                let reloads = || std::fs::read_to_string(&logfile).unwrap_or_default().matches("Liquid appearance applied").count();
+                let wait = |before: usize| {
+                    let since = Instant::now();
+                    while reloads() <= before {
+                        assert!(since.elapsed() < Duration::from_secs(8), "missing Liquid appearance event");
+                        std::thread::sleep(Duration::from_millis(60));
+                    }
+                };
+                wait(0);
+                let pid = smooth_platform::wins::pid(manager);
+                for (dark, glass, accent, material) in [(false, Glass::Solid, "#28469a", "solid"), (true, Glass::Widgets, "#df7461", "acrylic")] {
+                    let before = reloads();
+                    a.st.cfg.look.glass = glass;
+                    a.st.cfg.look.theme = if dark { Theme::Dark } else { Theme::Light };
+                    a.st.cfg.look.accent = accent.into();
+                    a.st.cfg.look.font = "Calibri".into();
+                    a.st.cfg.modules.file_glass = smooth_core::config::FileGlass::Live;
+                    // In compatibility mode even an old explicit Live preference must stay matte.
+                    a.st.cfg.look.request_borderless = !util::win11();
+                    a.look();
+                    a.run.hands_off = false;
+                    a.sync_file_theme();
+                    a.run.hands_off = true;
+                    wait(before);
+                    let settings = std::fs::read_to_string(profile.join("settings.toml")).unwrap().parse::<toml::Table>().unwrap();
+                    assert_eq!(settings["backdrop"].as_str(), Some(material));
+                    assert_eq!(settings["theme"].as_str(), Some(if dark { "dark" } else { "light" }));
+                    assert_eq!(settings["accent_color"].as_str(), Some(accent));
+                    assert_eq!(settings["font"].as_str(), Some("Calibri"));
+                    assert!(unsafe { IsWindow(Some(manager)).as_bool() });
+                    assert_eq!(smooth_platform::wins::pid(manager), pid);
+                    let log = std::fs::read_to_string(&logfile).unwrap();
+                    assert!(log.contains("theme Smooth Liquid: 24 dark and 24 light colours"));
+                    println!("RustyFiles applied {accent} {material} to the same window");
+                }
+            }
             unsafe {
                 PostMessageW(Some(manager), WM_CLOSE, WPARAM(0), LPARAM(0))?;
             }

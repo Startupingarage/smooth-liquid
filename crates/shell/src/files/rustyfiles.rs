@@ -1,27 +1,34 @@
 // Smooth Liquid. Added by Startupingarage on 2026-12-28. See CHANGES.md.
-//! File window from the upstream x64 portable release. Only the manager is
+//! File window from the pinned RustyFiles sources or portable release. Only the manager is
 //! bundled. DirectLook runs the same executable with --directlook.
 mod load;
+mod theme;
 use super::{Manager, Outcome};
+use smooth_core::color::Palette;
 use smooth_core::config::FileGlass;
 use smooth_core::store::write_atomic;
 use smooth_platform::util;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Mutex,
+};
 
-const PACKED: &[u8] = include_bytes!("../../../../bundled/rustyfiles/rustyfiles.deflate");
+const PACKED: &[u8] = include_bytes!(env!("SMOOTH_RF_PACKED"));
 const LICENSE: &[u8] = include_bytes!("../../../../bundled/rustyfiles/LICENSE.txt");
-const SHA: &str = "d9245089d7bd792e18105644f33e765b4066933cc46bef78004b845292a06cd4";
-const SIZE: usize = 98_704_384;
+include!(concat!(env!("OUT_DIR"), "/manager.rs"));
 const BAD_FILE: &str = "File module missing or changed";
 const BAD_PROFILE: &str = "Cannot open the file manager";
-static PREPARE: Mutex<()> = Mutex::new(());
+// Reuse a running manager's adaptive choice when only its colours change.
+static PREPARE: Mutex<Option<&'static str>> = Mutex::new(None);
+static LAST_STYLE: AtomicU64 = AtomicU64::new(0);
 
 pub(super) struct Options {
-    pub dark: bool,
-    pub accent: String,
+    pub palette: Palette,
+    pub font: String,
+    revision: u64,
     pub language: &'static str,
     pub file_glass: FileGlass,
     pub material: &'static str,
@@ -45,8 +52,9 @@ impl Options {
         use smooth_core::i18n;
         let cfg = &app.st.cfg;
         Self {
-            dark: app.st.pal.dark,
-            accent: app.st.pal.accent.hex(),
+            palette: app.st.pal,
+            font: cfg.look.font.clone(),
+            revision: LAST_STYLE.fetch_add(1, Ordering::Relaxed) + 1,
             language: if i18n::russian() {
                 "ru-RU"
             } else if i18n::polish() {
@@ -136,23 +144,34 @@ impl Options {
         for (key, enabled) in [("browse_archives", self.archives), ("directlook_enabled", self.preview), ("show_hidden", self.hidden)] {
             table.insert(key.into(), Value::Boolean(enabled));
         }
-        for (key, value) in [("theme", if self.dark { "dark" } else { "light" }), ("backdrop", self.material), ("language", self.language), ("accent_color", self.accent.as_str())] {
-            table.insert(key.into(), Value::String(value.to_owned()));
-        }
+        table.insert("language".into(), Value::String(self.language.to_owned()));
+        self.appearance(table);
         // Hybrid Auto may move the entire file window to WARP after just
         // three slow frames during a game. Keep live glass on the adapter.
         // Leave an explicit renderer preference and other materials alone.
         if self.material != "solid" {
             table.entry("renderer").or_insert_with(|| Value::String("gpu".into()));
         }
-        table.entry("accent_active_tab").or_insert_with(|| Value::Boolean(true));
-        table.entry("hg_frost").or_insert_with(|| Value::Integer(62));
-        // Liquid uses a 0.30..0.95 tint slider. Keep the low end translucent
-        // and a little headroom at the high end to retain the glass edge.
-        let tint = (self.tint - 0.30).clamp(0.0, 0.65);
-        for (key, value) in [("hg_tint", 56 + (tint * 56.).round() as i64), ("hg_surface", 54 + (tint * 48.).round() as i64), ("hg_refraction", if self.lens { 37 } else { 0 })] {
-            table.insert(key.into(), Value::Integer(value));
+    }
+
+    pub(super) fn sync(mut self) -> Outcome<()> {
+        let profile = manager_dir().join("profile");
+        let mut adaptive = PREPARE.lock().unwrap_or_else(|e| e.into_inner());
+        if self.revision != LAST_STYLE.load(Ordering::Relaxed) || !profile.join("settings.toml").is_file() {
+            return Ok(());
         }
+        if self.file_glass == FileGlass::Auto && self.material == "glass" {
+            if let Some(current) = *adaptive {
+                self.material = current;
+            } else {
+                self.adjust_glass(load::begin().recv_timeout(std::time::Duration::from_millis(95)).ok());
+                *adaptive = Some(self.material);
+            }
+        } else {
+            self.adjust_glass(None);
+            *adaptive = None;
+        }
+        self.persist(&profile, false)
     }
 
     fn prepare(&self, root: &Path) -> Outcome<()> {
@@ -160,7 +179,20 @@ impl Options {
             t.insert("look_system_wide".into(), false.into());
             t.insert("look_tray_icon".into(), false.into());
         })?;
-        edit(&root.join("settings.toml"), |t| {
+        self.persist(root, true)
+    }
+
+    fn persist(&self, root: &Path, opening: bool) -> Outcome<()> {
+        let path = root.join("settings.toml");
+        let lock = theme::SettingsLock::acquire(&path)?;
+        if !opening && !path.is_file() {
+            return Ok(());
+        }
+        let changed = edit(&path, |t| {
+            if !opening {
+                self.appearance(t);
+                return;
+            }
             if t.is_empty() {
                 t.insert("show_extensions".into(), true.into());
                 t.insert("restore_session".into(), false.into());
@@ -168,21 +200,29 @@ impl Options {
                 t.insert("open_folders_in_new_tab".into(), false.into());
             }
             self.apply(t)
-        })
+        })?;
+        let palette_changed = self.write_theme(root)?;
+        drop(lock);
+        if changed || palette_changed {
+            theme::notify(root);
+        }
+        Ok(())
     }
 
     pub fn open(&mut self, target: &Manager) -> Outcome<()> {
-        let root = util::data_dir().join("modules/rustyfiles");
-        let _guard = PREPARE.lock().unwrap_or_else(|e| e.into_inner());
-        let load = (self.file_glass == FileGlass::Auto && self.material == "glass").then(load::begin);
+        let root = manager_dir();
+        let mut adaptive = PREPARE.lock().unwrap_or_else(|e| e.into_inner());
+        let load_adaptive = self.file_glass == FileGlass::Auto && self.material == "glass";
+        let load = load_adaptive.then(load::begin);
         let exe = install(&root)?;
         // A missing counter or slow provider must never block folder navigation.
         self.adjust_glass(load.and_then(|rx| rx.recv_timeout(std::time::Duration::from_millis(95)).ok()));
         let profile = root.join("profile");
+        *adaptive = load_adaptive.then_some(self.material);
         self.prepare(&profile)?;
         let mut cmd = launch(&exe, &profile, target)?;
         let mut child = cmd.spawn().map_err(|_| BAD_FILE)?;
-        drop(_guard);
+        drop(adaptive);
         // Forwarding to an existing manager exits successfully. A loader error
         // on a cold launch should leave the folder accessible in the fallback.
         for _ in 0..10 {
@@ -199,7 +239,7 @@ impl Options {
 
 // Merge the fields Liquid owns. Preserve bookmarks, tabs, key bindings and
 // other native preferences. Never overwrite an unreadable or damaged profile.
-fn edit(path: &Path, update: impl FnOnce(&mut toml::Table)) -> Outcome<()> {
+fn edit(path: &Path, update: impl FnOnce(&mut toml::Table)) -> Outcome<bool> {
     let source = match fs::read_to_string(path) {
         Ok(s) => s,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -212,7 +252,7 @@ fn edit(path: &Path, update: impl FnOnce(&mut toml::Table)) -> Outcome<()> {
         let contents = toml::to_string(&t).map_err(|_| BAD_PROFILE)?;
         write_atomic(path, contents.as_bytes()).map_err(|_| BAD_PROFILE)?;
     }
-    Ok(())
+    Ok(t != before)
 }
 
 pub(super) fn install(root: &Path) -> Outcome<PathBuf> {
@@ -236,11 +276,21 @@ pub(super) fn install(root: &Path) -> Outcome<PathBuf> {
     Ok(exe)
 }
 
-fn launch(exe: &Path, profile: &Path, target: &Manager) -> Outcome<Command> {
+fn manager_dir() -> PathBuf {
+    util::data_dir().join("modules").join("rustyfiles")
+}
+
+fn instance(profile: &Path) -> Outcome<String> {
     use std::os::windows::ffi::OsStrExt;
+    // Equivalent Windows path separators must address the same live instance.
+    let profile = profile.components().collect::<PathBuf>();
     let key = profile.as_os_str().encode_wide().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
     let hash = util::sha256(&key);
-    let name = format!("Liquid-{}-{}", &SHA[..8], hash.get(..16).ok_or(BAD_PROFILE)?);
+    Ok(format!("Liquid-{}-{}", &SHA[..8], hash.get(..16).ok_or(BAD_PROFILE)?))
+}
+
+fn launch(exe: &Path, profile: &Path, target: &Manager) -> Outcome<Command> {
+    let name = instance(profile)?;
     let mut cmd = Command::new(exe);
     cmd.current_dir(exe.parent().ok_or(BAD_FILE)?)
         .env("RUSTYFILES_CONFIG_DIR", profile)
@@ -252,6 +302,9 @@ fn launch(exe: &Path, profile: &Path, target: &Manager) -> Outcome<Command> {
         .env_remove("RUSTYFILES_STATE_API")
         .env_remove("RUSTYFILES_AFTER_EXIT")
         .env_remove("RUSTYFILES_FAKE_UPDATE");
+    if !util::win11() {
+        cmd.env("RUSTYFILES_NO_BACKDROP", "1");
+    }
     match target {
         Manager::Home => {}
         Manager::Computer => {
@@ -278,7 +331,50 @@ mod tests {
     use crate::files::Place;
 
     fn sample() -> Options {
-        Options { dark: true, accent: "#4ade80".into(), language: "ru-RU", file_glass: FileGlass::Auto, material: "glass", tint: 0.32, lens: true, hidden: false, preview: true, archives: true }
+        Options {
+            palette: Palette::new(true, smooth_core::color::rgb(0x4ade80), 0.32).for_widgets(),
+            font: "Segoe UI".into(),
+            revision: 0,
+            language: "ru-RU",
+            file_glass: FileGlass::Auto,
+            material: "glass",
+            tint: 0.32,
+            lens: true,
+            hidden: false,
+            preview: true,
+            archives: true,
+        }
+    }
+
+    #[test]
+    fn both_palettes_and_material_follow_liquid_without_touching_navigation() {
+        let mut options = sample();
+        let mut t: toml::Table = "session_tabs = ['A','B']\nsort = 'date'\nfont = 'Other'\n".parse().unwrap();
+        for dark in [false, true] {
+            options.palette = Palette::new(dark, smooth_core::color::rgb(0x3498ee), 0.6).for_widgets();
+            options.tint = 0.6;
+            options.font = "  Calibri  ".into();
+            for surface in ["glass", "acrylic", "solid"] {
+                options.material = surface;
+                options.appearance(&mut t);
+                assert_eq!(t["theme"].as_str(), Some(if dark { "dark" } else { "light" }));
+                assert_eq!(t["theme_folder"].as_str(), Some("Smooth Liquid"));
+                assert_eq!(t["font"].as_str(), Some("Calibri"));
+                assert_eq!(t["backdrop"].as_str(), Some(surface));
+                assert_eq!(t["hg_refraction"].as_integer(), Some(if surface == "glass" { 37 } else { 0 }));
+                assert_eq!(t["hg_tint"].as_integer(), Some(73));
+                let theme: toml::Table = options.theme_text().unwrap().parse().unwrap();
+                for mode in ["light", "dark"] {
+                    assert_eq!(theme[mode].as_table().unwrap().len(), 24);
+                    assert_eq!(theme[mode]["window_bg"].as_str().unwrap().len(), if surface == "solid" { 7 } else { 9 });
+                }
+                let active = &theme[t["theme"].as_str().unwrap()];
+                assert_eq!(active["accent"], t["accent_color"]);
+                assert_eq!(active["text"].as_str().unwrap(), options.palette.text.hex());
+                assert_eq!(t["session_tabs"].as_array().unwrap().len(), 2);
+                assert_eq!(t["sort"].as_str(), Some("date"));
+            }
+        }
     }
 
     #[test]
@@ -372,6 +468,14 @@ sort = "size"
     }
 
     #[test]
+    fn theme_notifications_reach_the_launched_instance_with_mixed_separators() {
+        let launched = Path::new(r"C:\Liquid\modules/rustyfiles\profile");
+        let synced = Path::new(r"C:\Liquid\modules/rustyfiles/profile");
+        assert_eq!(instance(launched).unwrap(), instance(synced).unwrap());
+        assert_eq!(instance(launched).unwrap(), instance(Path::new(r"C:\Liquid\modules\rustyfiles\profile")).unwrap());
+    }
+
+    #[test]
     fn folders_and_selections_remain_single_arguments_on_a_private_channel() {
         let exe = Path::new(r"C:\Liquid\rustyfiles.exe");
         let profile = Path::new(r"C:\Liquid\profile");
@@ -408,6 +512,17 @@ sort = "size"
         assert_eq!(t["open_folders_in_new_tab"].as_bool(), Some(false));
         let look = fs::read_to_string(profile.join("directlook.toml")).unwrap().parse::<toml::Table>().unwrap();
         assert!(!look["look_system_wide"].as_bool().unwrap());
+        let theme = profile.join("themes/Smooth Liquid/theme.toml");
+        let before = fs::read(&theme).unwrap();
+        let mut other = sample();
+        other.font = "Georgia".into();
+        other.palette = Palette::new(false, smooth_core::color::rgb(0xd72048), 0.85);
+        other.persist(&profile, false).unwrap();
+        assert_ne!(before, fs::read(&theme).unwrap());
+        assert!(!other.write_theme(&profile).unwrap());
+        fs::write(&theme, "font = 'Personal'").unwrap();
+        sample().persist(&profile, false).unwrap();
+        assert_eq!(fs::read_to_string(&theme).unwrap(), "font = 'Personal'");
         fs::write(&settings, "[broken").unwrap();
         assert!(sample().prepare(&profile).is_err());
         assert_eq!(fs::read_to_string(&settings).unwrap(), "[broken");

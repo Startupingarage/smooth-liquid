@@ -145,11 +145,49 @@ pub(crate) fn texture(dev: &ID3D11Device, w: u32, h: u32, bind: u32, bytes: Opti
 
 pub(crate) type Target = Option<(u32, u32, ID3D11RenderTargetView, IDXGISurface)>;
 
+/// Desktop is a hard no-capture policy. Turning off the permission request alone
+/// would still create framed capture sessions on versions without border control.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CapturePolicy {
+    Desktop,
+    Framed,
+    Borderless,
+}
+
+impl CapturePolicy {
+    pub fn for_display(host: bool, borderless: bool) -> Self {
+        match (host, borderless) {
+            (false, _) => Self::Desktop,
+            (true, false) => Self::Framed,
+            (true, true) => Self::Borderless,
+        }
+    }
+
+    fn allows(self, access: i32) -> bool {
+        self == Self::Framed || (self == Self::Borderless && access == Access::Allowed.0)
+    }
+}
+
+#[test]
+fn desktop_never_opens_window_streams_even_after_previous_consent() {
+    use CapturePolicy::*;
+    for request in [true, false] {
+        let policy = CapturePolicy::for_display(false, request);
+        assert_eq!(policy, Desktop);
+        for state in [NOT_REQUESTED, PENDING, UNAVAILABLE, Access::Allowed.0] {
+            assert!(!policy.allows(state));
+        }
+    }
+    assert!(CapturePolicy::for_display(true, false).allows(NOT_REQUESTED));
+    assert!(!CapturePolicy::for_display(true, true).allows(PENDING));
+    assert!(CapturePolicy::for_display(true, true).allows(Access::Allowed.0));
+}
+
 pub struct Live {
-    request_borderless: bool,
+    policy: CapturePolicy,
     device: ID3D11Device,
     ctx: ID3D11DeviceContext,
-    capture: IDirect3DDevice,
+    capture: Option<IDirect3DDevice>,
     renderer: Lens,
     base: Rc<Bitmap>,
     scene: ID3D11Texture2D,
@@ -168,19 +206,22 @@ pub struct Live {
     pub generation: u64,
 }
 impl Live {
-    pub fn new(gfx: &Gfx, base: Rc<Bitmap>, widgets: Option<(f32, bool)>, request_borderless: bool) -> Result<Self> {
-        Self::with_device(gfx.gpu(), gfx.generation(), base, widgets, request_borderless)
+    pub fn new(gfx: &Gfx, base: Rc<Bitmap>, widgets: Option<(f32, bool)>, policy: CapturePolicy) -> Result<Self> {
+        Self::with_device(gfx.gpu(), gfx.generation(), base, widgets, policy)
     }
-    fn with_device(device: ID3D11Device, generation: u64, base: Rc<Bitmap>, widgets: Option<(f32, bool)>, request_borderless: bool) -> Result<Self> {
+    fn with_device(device: ID3D11Device, generation: u64, base: Rc<Bitmap>, widgets: Option<(f32, bool)>, policy: CapturePolicy) -> Result<Self> {
         if base.w == 0 || base.h == 0 || base.w > 16384 || base.h > 16384 || base.bgra.len() != base.w as usize * base.h as usize * 4 {
             return Err(E_FAIL.into());
         }
         unsafe {
             let ctx = device.GetImmediateContext()?;
-            let capture = CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)?.cast()?;
+            let capture = match policy {
+                CapturePolicy::Desktop => None,
+                _ => Some(CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)?.cast()?),
+            };
             let scene = texture(&device, base.w, base.h, D3D11_BIND_SHADER_RESOURCE.0 as _, Some(&base.bgra))?;
             let renderer = Lens::new(&device, &scene, widgets)?;
-            if request_borderless {
+            if policy == CapturePolicy::Borderless {
                 self::request_borderless();
             }
             Ok(Self {
@@ -192,7 +233,7 @@ impl Live {
                 scene,
                 desktop: false,
                 revisions: 0,
-                request_borderless,
+                policy,
                 dirty: Vec::new(),
                 view: None,
                 copied_pixels: 0,
@@ -217,6 +258,9 @@ impl Live {
         // Recompose only the visible area. Keep all WGC sessions and frames.
         self.view = None;
     }
+    pub fn accepts_windows(&self) -> bool {
+        self.policy.allows(BORDER_ACCESS.load(Ordering::Acquire))
+    }
     pub fn active(&self) -> usize {
         self.streams.len()
     }
@@ -224,14 +268,14 @@ impl Live {
         self.renderer.edge_lens
     }
     pub fn border_status(&self) -> (i32, usize) {
-        let state = if self.request_borderless { BORDER_ACCESS.load(Ordering::Acquire) } else { NOT_REQUESTED };
+        let state = if self.policy == CapturePolicy::Borderless { BORDER_ACCESS.load(Ordering::Acquire) } else { NOT_REQUESTED };
         (state, self.streams.values().filter(|s| s.borderless).count())
     }
     pub fn update(&mut self, sources: Vec<Source>, shapes: &[Shape], previous: &[Shape], scale: f32) -> Result<bool> {
-        let access = if self.request_borderless { BORDER_ACCESS.load(Ordering::Acquire) } else { NOT_REQUESTED };
+        let access = if self.policy == CapturePolicy::Borderless { BORDER_ACCESS.load(Ordering::Acquire) } else { NOT_REQUESTED };
         // A pending or declined borderless request leaves a usable desktop lens.
         // Never start a framed session while the user requested a clean desktop.
-        let sources = if self.request_borderless && access != Access::Allowed.0 { Vec::new() } else { sources };
+        let sources = if self.policy.allows(access) { sources } else { Vec::new() };
         self.dirty.clear();
         let screen = Area::from_size(0, 0, self.base.w as i32, self.base.h as i32);
         let Some(view) = shapes.iter().map(|s| Area::for_shape(s, scale)).filter_map(|r| r.clip(screen)).reduce(Area::union) else {
@@ -246,7 +290,8 @@ impl Live {
         self.retry.retain(|_, t| t.elapsed() < Duration::from_secs(8));
         for src in &sources {
             if !self.streams.contains_key(&src.hwnd) && !self.retry.contains_key(&src.hwnd) {
-                match Stream::open(&self.capture, *src, access == Access::Allowed.0) {
+                let Some(capture) = self.capture.as_ref() else { break };
+                match Stream::open(capture, *src, access == Access::Allowed.0) {
                     Ok(s) => {
                         self.streams.insert(src.hwnd, s);
                     }

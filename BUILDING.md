@@ -12,7 +12,27 @@
 - [Build.ps1](tools/Build.ps1) собирает [rexplorer для Liquid](modules/rexplorer/ORIGIN.md) из исходников, проверяет ресурс версии и помещает EXE в `bundled/rexplorer`. Затем Cargo встраивает файлы модуля, лицензии, обои и шейдеры в установщик. При сборке с `-Offline` нужны локальные копии fd, dust, архив `bundled/rustyfiles/rustyfiles-win-Portable.zip` и кеш зависимостей обоих рабочих пространств.
 - Перед первым прямым вызовом Cargo выполните `.\tools\Build.ps1`. Повторите этот шаг при изменении модуля или общего графического кода.
 
-## Выпуск
+## RustyFiles с обновлением оформления в открытых окнах
+
+Для выпуска 0.5.10 используйте отдельную копию исходников [RustyFiles 1.3.4](https://github.com/gelenmedya/rustyfiles/tree/2b7940947639e814be8354182bf47145d4df56d2). Скрипт проверяет ревизию, добавляет [интеграцию оформления](tools/rustyfiles/liquid_style.rs) и [два места ее вызова](tools/rustyfiles/style.patch). Зависимости берутся из файла блокировки менеджера. Для сборки нужны инструменты разработчика RustyFiles, включая компилятор C/C++ и компилятор шейдеров Windows SDK. Для GNU укажите путь к компилятору FXC в переменной `GPUI_FXC_PATH`. Скрипт изменяет только выделенную копию исходников менеджера и папку сборки.
+
+```powershell
+$work = Join-Path $env:TEMP ('liquid-module-' + [guid]::NewGuid().ToString('N'))
+$source = Join-Path $work 'rustyfiles'
+$bundle = Join-Path $work 'bundle'
+git clone --branch v1.3.4 --depth 1 https://github.com/gelenmedya/rustyfiles.git $source
+if ($LASTEXITCODE) { throw 'Clone failed' }
+.\tools\rustyfiles\Build.ps1 -Source $source -Destination $bundle
+.\tools\Build.ps1 -RustyFilesBundle $bundle
+```
+
+В комплект попадают только сжатый менеджер и лицензия. Установщик сверяет размер и SHA-256 перед первым запуском и при каждом последующем обращении. Для тестов менеджера с обновлением темы передайте путь к этому же комплекту через `$env:SMOOTH_RF_PAYLOAD = $bundle` перед запуском Cargo. Сценарий `app::win_panels_over_fullscreen` проверяет смену темы без замены окна на отдельном рабочем столе с пустым тестовым профилем.
+
+На машине с Windows 11 переменная процесса `SMOOTH_COMPAT_WIN10=1` принудительно включает совместимый путь. Она не включает неподдерживаемые функции на старой системе. Такая проверка не заменяет запуск на Windows 10.
+
+## Сборка с портативным RustyFiles
+
+Без параметра `-RustyFilesBundle` используется проверенный портативный выпуск разработчика. В этой конфигурации для применения темы нужно заново открыть менеджер.
 
 Откройте PowerShell в корне исходников и выполните
 

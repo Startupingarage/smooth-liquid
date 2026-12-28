@@ -103,7 +103,24 @@ pub fn reg_text(root: HKEY, path: &str, name: &str) -> Option<String> {
 }
 /// Live host backdrop blur requires Windows 11 (build 22000+).
 pub fn win11() -> bool {
-    reg_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.parse::<u32>().ok()).is_some_and(|b| b >= 22000)
+    static HOST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HOST.get_or_init(|| {
+        // The override can restrict capabilities only. Never force unsupported APIs on.
+        std::env::var_os("SMOOTH_COMPAT_WIN10").is_none() && supports_host_backdrop(reg_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").as_deref())
+    })
+}
+
+fn supports_host_backdrop(build: Option<&str>) -> bool {
+    build.and_then(|s| s.trim().parse::<u32>().ok()).is_some_and(|b| b >= 22000)
+}
+
+#[test]
+fn windows_10_and_unknown_builds_use_the_compatible_path() {
+    for version in [None, Some(""), Some("not numeric"), Some("19045"), Some("21999")] {
+        assert!(!supports_host_backdrop(version));
+    }
+    assert!(supports_host_backdrop(Some("22000")));
+    assert!(supports_host_backdrop(Some("26100")));
 }
 pub fn reg_set_text(root: HKEY, path: &str, name: &str, value: &str) -> Result<()> {
     let v: Vec<u16> = value.encode_utf16().chain([0]).collect();

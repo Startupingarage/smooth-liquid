@@ -42,11 +42,12 @@ pub struct GlassStyle {
     pub backdrop: Backdrop,
     pub frost_sigma: f32,
     pub gpu: bool,
+    pub host_backdrop: bool,
 }
 
 impl GlassStyle {
     pub fn new(backdrop: Backdrop, scale: f32) -> Self {
-        Self { backdrop, gpu: false, frost_sigma: (34.0 * scale).round() * 0.6 }
+        Self { backdrop, host_backdrop: false, gpu: false, frost_sigma: (34.0 * scale).round() * 0.6 }
     }
 }
 
@@ -211,7 +212,7 @@ impl Glass {
             }
             Backdrop::Wallpaper(b, soft, motion) => {
                 // Let the compositor soften other windows behind the refracted wallpaper.
-                if !s.gpu {
+                if s.host_backdrop && !s.gpu {
                     if let Ok(brush) = c.CreateHostBackdropBrush() {
                         self.underlay.SetBrush(&brush)?;
                         self.underlay.SetIsVisible(true)?;

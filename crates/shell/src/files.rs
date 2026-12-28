@@ -576,6 +576,7 @@ impl App {
         use smooth_core::config::{FileGlass, Glass};
         let cfg = &self.st.cfg;
         if cfg.modules.rustyfiles
+            && util::win11()
             && cfg.modules.file_glass == FileGlass::Auto
             && self.st.look.transparency
             && cfg.look.glass == Glass::Widgets
@@ -591,7 +592,7 @@ impl App {
         let look = &self.st.cfg.look;
         let tools = &self.st.cfg.modules;
         let mica = self.st.look.transparency && look.glass != Glass::Solid;
-        let live = mica && look.glass == Glass::Widgets && look.request_borderless;
+        let live = util::win11() && mica && look.glass == Glass::Widgets && look.request_borderless;
         let options = format!("tint={}\nedge={}\nlive={}\nfd={}\ndust={}\nhidden={}\nnewest={}\n", look.tint, look.edge_lens, live, tools.fd, tools.dust, tools.show_hidden, tools.newest);
         let primary = tools.rustyfiles.then(|| rustyfiles::Options::from_app(self, mica, live));
         Profile { primary, theme: manager_theme(self.st.pal, mica, &look.font), options, fd: tools.fd, dust: tools.dust }
@@ -599,8 +600,12 @@ impl App {
 
     pub fn sync_file_theme(&self) {
         if !self.run.hands_off {
-            let profile = self.manager_profile();
+            let mut profile = self.manager_profile();
             util::thread("liquid-file-theme", move || {
+                // Both managers have independent, optional profiles.
+                if let Some(primary) = profile.primary.take() {
+                    let _ = primary.sync();
+                }
                 let _ = profile.write(false);
             });
         }

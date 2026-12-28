@@ -30,7 +30,7 @@ impl Material {
 
     pub fn new(base: Rc<Bitmap>, tint: f32, refract: bool, borderless: bool) -> Result<Self> {
         let device = crate::gfx::d3d_device()?;
-        let scene = Live::with_device(device, 0, base, Some((tint.clamp(0., 1.), refract)), borderless)?;
+        let scene = Live::with_device(device, 0, base, Some((tint.clamp(0., 1.), refract)), super::CapturePolicy::for_display(true, borderless))?;
         Ok(Self { scene, target: None, readback: None })
     }
 

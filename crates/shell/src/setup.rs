@@ -21,12 +21,20 @@ fn local(ru: &'static str, pl: &'static str, en: &'static str) -> &'static str {
 
 fn strings() -> [HSTRING; 4] {
     [
-        local("Панель и RustyFiles для Windows 11", "Pasek dla Windows 11", "A taskbar for Windows 11"),
-        local(
-            "Включены RustyFiles, rexplorer, поиск fd и анализ места dust. Стекло обрабатывается на этом компьютере. Windows может запросить разрешение на захват без рамки.",
-            "Szkło pokazuje okna pod paskiem. Obraz jest przetwarzany na tym komputerze. Windows może zapytać o zgodę na przechwytywanie bez ramki.",
-            "Glass shows the windows behind the bar. Images are processed on this PC. Windows may ask for permission to capture without a border.",
-        ),
+        local("Панель и RustyFiles для Windows 10 / 11 x64", "Pasek dla Windows 10 / 11 x64", "A taskbar for Windows 10 / 11 x64"),
+        if smooth_platform::util::win11() {
+            local(
+                "Включены RustyFiles, rexplorer, поиск fd и анализ места dust. Стекло обрабатывается на этом компьютере. Windows может запросить разрешение на захват без рамки.",
+                "Szkło pokazuje okna pod paskiem. Obraz jest przetwarzany na tym komputerze. Windows może zapytać o zgodę na przechwytywanie bez ramki.",
+                "Glass shows the windows behind the bar. Images are processed on this PC. Windows may ask for permission to capture without a border.",
+            )
+        } else {
+            local(
+                "Режим совместимости с Windows 10 22H2. Стекло панели показывает рабочий стол без захвата окон. В RustyFiles доступен матовый или сплошной фон.",
+                "Tryb zgodności z Windows 10 22H2. Pasek pokazuje pulpit bez przechwytywania okien. RustyFiles używa matowego lub jednolitego tła.",
+                "Windows 10 22H2 compatibility mode. The bar uses desktop glass without window capture. RustyFiles uses a matte or solid background.",
+            )
+        },
         local(
             "Установить и запустить\nТолько для вас, без прав администратора. Панель Windows скроется до выхода из Smooth Liquid.",
             "Zainstaluj i uruchom\nTylko dla Ciebie, bez uprawnień administratora. Pasek Windows wróci po zamknięciu Smooth Liquid.",

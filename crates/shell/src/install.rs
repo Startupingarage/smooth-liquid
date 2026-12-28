@@ -127,7 +127,7 @@ fn install_from(from: PathBuf, launch: bool) -> Done {
     std::fs::create_dir_all(shortcut().parent().ok_or(E_FAIL)?).map_err(wrong)?;
     write_notices()?;
     let path = to.to_string_lossy();
-    apps::write_link(&shortcut(), &path, "", tr("A shell for Windows 11"))?;
+    apps::write_link(&shortcut(), &path, "", tr("A shell for Windows 10 and 11"))?;
     let size = to.metadata().map(|m| m.len() / 1024).unwrap_or(0) as u32;
     for (k, v) in [
         ("DisplayName", APP),

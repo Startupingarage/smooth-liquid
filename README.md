@@ -1,8 +1,12 @@
 # Smooth Liquid
 
-**[Скачать для Windows 11 x64](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/Smooth-Liquid-Setup.exe)**　·　[Демо 0.5.9, 33 секунды](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4)　·　[Все выпуски](https://github.com/Startupingarage/smooth-liquid/releases)　·　[SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/SHA256SUMS.txt)
+Плавающая панель задач для **Windows 11 x64** и **Windows 10 22H2 x64**. На панели есть меню «Пуск», управление музыкой, календарь и показатели системы. Зеленая папка открывает встроенный файловый менеджер RustyFiles.
 
-Плавающая панель задач с настраиваемым стеклом и файловым менеджером RustyFiles. В одном установщике есть две панели для файлов, просмотр по пробелу, поиск, анализ места на диске, календарь, музыка и управление памятью.
+**[Скачать Smooth Liquid 0.5.10 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.10/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.10) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.10/SHA256SUMS.txt)
+
+Для установки нужен только **Smooth-Liquid-Setup.exe** (60 МБ). Все модули уже внутри. Права администратора и учетная запись GitHub не требуются.
+
+> **Windows 10** · Нужна версия 22H2 x64 (сборка 19045). Нажмите **Win+R**, введите `winver` и нажмите **Enter**, чтобы проверить номер сборки. При первом запуске выберите **Попробовать без установки**. Режим совместимости проверен на Windows 11. Проверка на самой Windows 10 пока впереди.
 
 <a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4">
   <picture>
@@ -11,19 +15,36 @@
   </picture>
 </a>
 
-*В демо использованы тестовые файлы. Нажмите на анимацию, чтобы скачать ролик в Full HD при 60 кадрах в секунду. [Статичный обзор](docs/overview.png) · [Что изменилось в 0.5.9](CHANGES.md)*
+*[Демо 0.5.9](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · 33 секунды · 1080p60 · [Статичный обзор](docs/overview.png) · [Все выпуски](https://github.com/Startupingarage/smooth-liquid/releases)*
 
-## Установка
+## Установка и первый запуск
 
-1. Скачайте **[Smooth-Liquid-Setup.exe](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/Smooth-Liquid-Setup.exe)**. Нужен один файл. Учетная запись GitHub, права администратора и отдельная установка модулей не требуются.
-2. Если запущен обычный Smooth, выйдите из него через меню панели.
-3. Откройте скачанный файл и нажмите **Установить и запустить**. Ярлык **Smooth Liquid** появится в меню «Пуск».
+1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.10/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
+2. Запустите EXE. В режиме **Попробовать без установки** панель задач Windows и ее сочетания клавиш остаются на месте.
+3. Для постоянной работы выберите **Установить и запустить**. Если уже пробуете программу, сначала закройте пробную версию и снова откройте EXE. Ярлык **Smooth Liquid** появится в меню «Пуск».
 
-Для знакомства выберите **Попробовать без установки**. Панель задач Windows и ее сочетания клавиш останутся на месте. Чтобы установить программу позже, закройте пробную версию и снова откройте скачанный файл.
+При первом запуске панель находится снизу. Над развернутым приложением она скрывается. Чтобы вызвать ее, задержите указатель у нижнего края экрана примерно на четверть секунды. Нажмите правой кнопкой на часы, чтобы открыть меню. Автозапуск включается в разделе **Общие**.
 
-**Где панель?** При первом запуске она находится снизу. Над развернутым приложением или браузером она скрывается. Задержите указатель у нижнего края на четверть секунды. Правый клик по часам открывает меню панели. Автозапуск включается в разделе **Общие**.
+**Обновляетесь с 0.5.9?** Откройте **Настройки → Обновления → Проверить сейчас** или запустите новый установщик поверх текущей версии. Настройки сохранятся. Если RustyFiles открыт, дождитесь окончания операций с файлами, закройте старое окно и один раз запустите менеджер через зеленую папку. Дальше оформление меняется без перезапуска.
 
-> Установщик пока без цифровой подписи. Для проверки файла выполните в PowerShell `Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256` и сравните результат с [контрольной суммой](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/SHA256SUMS.txt).
+<details>
+<summary>Как проверить установщик без цифровой подписи</summary>
+
+Откройте PowerShell в папке с установщиком и выполните команду.
+
+```powershell
+Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
+```
+
+Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.10/SHA256SUMS.txt).
+
+</details>
+
+## Что меняется в 0.5.10
+
+- **Windows 10** · Стекло панели показывает рабочий стол или обои. Захват окон отключен, запрос на захват без рамки не появляется. В RustyFiles доступен матовый фон. При выключенной прозрачности он становится сплошным.
+- **Windows 11** · Сохраняется живое преломление окон под панелью. Для RustyFiles можно отдельно выбрать автоматический режим, живое или матовое стекло.
+- **Обе системы** · Встроенный RustyFiles сразу применяет тему, цвет акцента, шрифт и тонировку Liquid. Вкладки остаются открытыми. Настройки отдельной копии RustyFiles сохраняются независимо.
 
 ## Как выбрать стекло
 
@@ -32,16 +53,18 @@
   <a href="docs/modules.png"><img src="docs/modules.png" width="49%" alt="Модули. Выбран RustyFiles с автоматическим выбором стекла, просмотром и архивами."></a>
 </p>
 
-Откройте **Настройки → Оформление → Пресеты стекла**. Панель меняется сразу. Чтобы применить новый фон в RustyFiles, закройте все окна файлового менеджера и откройте его снова.
+Откройте **Настройки → Оформление → Пресеты стекла**. К этому же разделу ведет кнопка **Оформление** в **Модули → Общее оформление**.
 
-- **Эконом**. Сплошной фон без размытия и захвата окон для стекла.
-- **Матовый**. Системное размытие Windows без преломления.
-- **Liquid**. Живое стекло с преломлением по краям. Для RustyFiles включается автоматический выбор.
-- **Свой**. Возвращает последние ручные настройки фона, тонировки, преломления и стекла RustyFiles. Измените один из этих параметров, чтобы настроить свой вариант.
+- **Эконом** отключает размытие и захват окон для стекла.
+- **Матовый** включает мягкое системное размытие в Windows 11.
+- **Liquid** добавляет преломление по краям панели. В Windows 11 менеджер автоматически выбирает подходящий фон.
+- **Свой** возвращает последние ручные настройки. Измените фон, тонировку или преломление, чтобы сохранить свой вариант.
+
+В Windows 10 пресеты «Матовый» и Liquid используют фон рабочего стола. Параметры живого захвата скрыты.
 
 При первом запуске на адаптере с 2 ГБ выделенной видеопамяти или меньше, а также при недоступных данных об адаптере, программа выбирает «Матовый». В остальных случаях она начинает с Liquid. Обновление сохраняет текущий вид, акцент и разрешения.
 
-**Настройки → Модули → Стекло окна** позволяет выбрать фон RustyFiles отдельно. В режиме **Авто** при запуске учитываются выделенная видеопамять и загрузка графических очередей. При нагрузке от 85%, объеме памяти до 2 ГБ включительно или недоступных данных используется матовое стекло. Режим **Живое** учитывает общие настройки прозрачности и захвата. **Матовое** оставляет системное размытие. Для полностью непрозрачного окна выберите «Эконом» в оформлении.
+В Windows 11 выберите фон RustyFiles в разделе **Настройки → Модули → Стекло окна**. В режиме **Авто** при запуске учитываются выделенная видеопамять и загрузка графических очередей. При нагрузке от 85%, объеме памяти до 2 ГБ включительно или недоступных данных используется матовое стекло. Режим **Живое** учитывает общие настройки прозрачности и захвата. **Матовое** оставляет системное размытие. Для полностью непрозрачного окна выберите «Эконом» в оформлении.
 
 ## Что умеет зеленая папка
 
@@ -102,13 +125,13 @@ Liquid не закрывает приложения автоматически, 
 
 ## Игры и несколько мониторов
 
-В разделе **Настройки → Общие** по умолчанию включен параметр **Скрывать в играх**. Когда Smooth Liquid распознает полноэкранную игру, панель скрывается и освобождает сочетания клавиш. Если поверх игры доступен «Пуск» Smooth Liquid, нажмите **Win**. Пока захват приостановлен, меню, виджеты и быстрые настройки получают матовый фон. После выхода из полноэкранного режима живое стекло возвращается.
+В разделе **Настройки → Общие** по умолчанию включен параметр **Скрывать в играх**. Когда Smooth Liquid распознает полноэкранную игру, панель скрывается и освобождает сочетания клавиш. Если поверх игры доступен «Пуск» Smooth Liquid, нажмите **Win**. Пока захват приостановлен, меню, виджеты и быстрые настройки получают матовый фон. После выхода из полноэкранного режима панель возвращается к выбранному оформлению.
 
 При подключении или отключении монитора панель ждет, пока Windows обновит список экранов. После изменения раскладки подведите указатель к краю экрана заново.
 
 ## Доступ к окнам и данные
 
-Режимы «Виджеты» и «Док» используют Windows Graphics Capture для окон под панелью. Изображение обрабатывается локально, кадры стекла не отправляются в сеть и не сохраняются на диск. Windows может запросить разрешение на захват без рамки. Если в запросе отказано, стандартный режим продолжит показывать рабочий стол без захвата окон. В режиме «Виджеты» Liquid получает от Проводника изображение рабочего стола со значками. При недоступности этого слоя остаются обои. Для работы без захвата окон в Windows 11 переключите фон на «Живой» или «Сплошной».
+В Windows 11 режимы «Виджеты» и «Док» используют Windows Graphics Capture для окон под панелью. Изображение обрабатывается локально, кадры стекла не отправляются в сеть и не сохраняются на диск. Windows может запросить разрешение на захват без рамки. Если в запросе отказано, стандартный режим продолжит показывать рабочий стол без захвата окон. В режиме «Виджеты» Liquid получает от Проводника изображение рабочего стола со значками. При недоступности этого слоя остаются обои. Для работы без захвата окон в Windows 11 переключите фон на «Живой» или «Сплошной».
 
 История буфера обмена, чтение лимитов T3 Code и Codex и регулярная проверка версий по умолчанию выключены. Подключение Claude Code выполняется отдельно. Проверка обновлений обращается к этому репозиторию на GitHub. Погода, календари и активность GitHub используют сеть после настройки.
 
@@ -122,7 +145,7 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 & $app --restore
 ```
 
-Для удаления откройте **Параметры Windows → Приложения → Установленные приложения → Smooth Liquid → Удалить**. Программа отдельно спросит, удалить ли настройки, заметки и списки из `%LOCALAPPDATA%\Smooth Liquid`. При повторной установке новый EXE можно запустить поверх установленной версии.
+Для удаления откройте **Параметры Windows → Приложения**. В Windows 11 выберите **Установленные приложения**, в Windows 10 — **Приложения и возможности**. Найдите **Smooth Liquid** и нажмите **Удалить**. Программа отдельно спросит, удалить ли настройки, заметки и списки из `%LOCALAPPDATA%\Smooth Liquid`. При повторной установке новый EXE можно запустить поверх установленной версии.
 
 ## Исходники
 
@@ -130,4 +153,12 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ---
 
-**English** · Smooth Liquid is an independent fork of Smooth for Windows 11 x64. [Download the installer](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/Smooth-Liquid-Setup.exe), quit any running copy of the original Smooth and choose **Install and start** or **Try without installing**. Installation is per user and does not require elevation. Right-click the clock capsule and choose **Quit** to restore the Windows taskbar. The executable is unsigned. The green folder opens RustyFiles. Press Ctrl+Shift+D for dual panes or Space to preview a file. Choose a glass preset in Appearance. The optional rexplorer and quick panel include fd and dust. [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) or read the [build instructions](BUILDING.md).
+## English
+
+[Download Smooth Liquid 0.5.10 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.10/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.10/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
+
+Smooth Liquid is an independent fork of Smooth. The unsigned installer includes RustyFiles and runs without administrator privileges. Quit any running copy of the original Smooth. Choose **Try without installing** or **Install and start**. To restore the Windows taskbar, right-click the clock and choose **Quit**.
+
+Windows 11 x64 supports live refraction. Windows 10 22H2 x64 (build 19045) uses the desktop background without capturing windows. RustyFiles uses a matte or solid background. Compatibility mode has been tested on Windows 11 only. Try it without installing first on Windows 10.
+
+The green folder opens RustyFiles. Press **Ctrl+Shift+D** for two panes or **Space** to preview a file. If you upgraded with RustyFiles open, finish any file operations and reopen it once from the green folder. Changes to the theme, accent, font and tint then apply while the window stays open.

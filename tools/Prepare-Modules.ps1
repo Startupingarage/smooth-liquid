@@ -1,7 +1,7 @@
 # Windows x64 dependencies for building Smooth Liquid. They are embedded in
 # the release EXE. The installed application does not contact these endpoints.
 [CmdletBinding()]
-param([switch]$Offline)
+param([switch]$Offline, [switch]$CustomRustyFiles)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $base = Join-Path (Split-Path -Parent $PSScriptRoot) 'bundled'
@@ -79,4 +79,6 @@ foreach ($p in $packages) {
     } finally { $raw.Dispose(); $packed.Dispose() }
 }
 
-& (Join-Path $PSScriptRoot 'Prepare-RustyFiles.ps1') -Offline:$Offline
+if (!$CustomRustyFiles) {
+    & (Join-Path $PSScriptRoot 'Prepare-RustyFiles.ps1') -Offline:$Offline
+}

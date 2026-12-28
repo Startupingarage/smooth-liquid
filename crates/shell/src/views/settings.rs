@@ -237,14 +237,23 @@ fn modules(l: &mut List) {
     l.toggle(tr("Files next to Start"), "", cfg.bar.files_button, |c| c.bar.files_button ^= true);
     l.toggle(tr("Open with Win+E"), tr("While Liquid runs, Win+E opens the selected manager"), cfg.modules.win_e, |c| c.modules.win_e ^= true);
 
+    l.section(tr("Shared appearance"));
+    l.button(tr("Glass"), tr("Theme, accent, tint and font follow Liquid"), tr("Appearance"), Act::Open(What::Settings(Page::Look)));
+    tint(l);
+    edge_refraction(l);
+
     if cfg.modules.rustyfiles {
-        l.section(tr("RustyFiles settings apply on the next launch"));
-        l.pick(
-            tr("Window glass"),
-            tr("Auto prefers matte with limited VRAM or high GPU load"),
-            picks!(cfg.modules.file_glass, modules.file_glass;
-            tr("Adaptive") => FileGlass::Auto, tr("Live glass") => FileGlass::Live, tr("Matte") => FileGlass::Matte),
-        );
+        if smooth_platform::util::win11() {
+            l.pick(
+                tr("Window glass"),
+                tr("Auto prefers matte with limited VRAM or high GPU load"),
+                picks!(cfg.modules.file_glass, modules.file_glass;
+                tr("Adaptive") => FileGlass::Auto, tr("Live glass") => FileGlass::Live, tr("Matte") => FileGlass::Matte),
+            );
+        } else {
+            l.note(tr("Windows 10 uses matte or solid file windows without capture"));
+        }
+        l.section(tr("File options for the next launch"));
         l.toggle(tr("Space preview"), tr("Preview the selected file inside RustyFiles"), cfg.modules.directlook, |c| c.modules.directlook ^= true);
         l.toggle(tr("Browse archives as folders"), tr("Browse ZIP, RAR and 7z without unpacking first"), cfg.modules.browse_archives, |c| c.modules.browse_archives ^= true);
     }
@@ -291,20 +300,17 @@ fn modules(l: &mut List) {
     );
     l.toggle(tr("Newest first"), tr("Downloads always shows recent files first"), cfg.modules.newest, |c| c.modules.newest ^= true);
     l.toggle(tr("Window from preview"), tr("Turn off to use Windows Explorer from the quick panel"), cfg.modules.rexplorer, |c| c.modules.rexplorer ^= true);
-    l.section(tr("Shared appearance"));
-    l.button(tr("Glass"), tr("Files and the bar share theme, tint and refraction"), tr("Appearance"), Act::Open(What::Settings(Page::Look)));
-    tint(l);
-    edge_refraction(l);
 }
 
 /// Small swatches use only vector primitives. No extra capture or GPU
 /// surfaces are needed while comparing materials, even in Economy.
 fn glass_presets(l: &mut List) {
     use GlassPreset::*;
+    let host = smooth_platform::util::win11();
     let choices = [
         (Economy, tr("Economy"), tr("Solid panels without blur or live capture")),
-        (Frosted, tr("Frosted"), tr("Soft system blur without refraction")),
-        (Liquid, "Liquid", tr("Live refraction and adaptive glass in RustyFiles")),
+        (Frosted, tr("Frosted"), if host { tr("Soft system blur without refraction") } else { tr("Desktop glass without window capture") }),
+        (Liquid, "Liquid", if host { tr("Live refraction and adaptive glass in RustyFiles") } else { tr("Desktop glass without window capture") }),
         (Custom, tr("Custom"), tr("Your last manual glass settings")),
     ];
     let current = l.ui.st.cfg.look.glass_preset;
@@ -394,14 +400,25 @@ fn rows(l: &mut List, p: Page) {
         Page::Look => {
             glass_presets(l);
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
+            let host = smooth_platform::util::win11();
             let wallpaper_only = std::env::var_os("SMOOTH_NO_GPU").is_some();
-            l.pick(
-                tr("Background"),
-                if wallpaper_only { tr("Wallpaper only for this session") } else { tr("Dock and Widgets use live window frames") },
-                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Dock") => Glass::Wallpaper, tr("Widgets") => Glass::Widgets, tr("Solid") => Glass::Solid),
-            );
+            if host {
+                l.pick(
+                    tr("Background"),
+                    if wallpaper_only { tr("Wallpaper only for this session") } else { tr("Dock and Widgets use live window frames") },
+                    picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Dock") => Glass::Wallpaper, tr("Widgets") => Glass::Widgets, tr("Solid") => Glass::Solid),
+                );
+            } else {
+                // Older profiles can contain Live. It resolves to the same desktop lens as Dock.
+                let effective = if cfg.look.glass == Glass::Live { Glass::Wallpaper } else { cfg.look.glass };
+                l.pick(
+                    tr("Background"),
+                    tr("Desktop glass without window capture"),
+                    picks!(effective, look.glass; tr("Dock") => Glass::Wallpaper, tr("Widgets") => Glass::Widgets, tr("Solid") => Glass::Solid),
+                );
+            }
             edge_refraction(l);
-            if matches!(cfg.look.glass, Glass::Wallpaper | Glass::Widgets) && !wallpaper_only {
+            if host && matches!(cfg.look.glass, Glass::Wallpaper | Glass::Widgets) && !wallpaper_only {
                 l.toggle(tr("Glass without capture borders"), tr("Windows decides whether to allow window capture without a border"), cfg.look.request_borderless, |c| {
                     c.look.request_borderless ^= true
                 });
