@@ -2485,7 +2485,14 @@ fn check_panel_motion(a: &mut App) -> Result<()> {
         a.settle();
         let s = &a.screens[0];
         let r = s.surface(Slot::Pop).unwrap().rect;
-        assert!((r.cx() - s.ctx.w / 2.0).abs() <= 0.51 && (r.cy() - s.ctx.h / 2.0).abs() <= 0.51);
+        let (w, h) = (s.ctx.w, s.ctx.h);
+        let inset = crate::layout::MARGIN + crate::views::bar::pill_height(&a.st) + if a.st.cfg.bar.magnify { 16.0 } else { 10.0 };
+        let check_anchor = |panel: Rect| {
+            assert!((panel.cx() - w / 2.0).abs() <= 0.51);
+            let near = if edge == Edge::Top { panel.y } else { h - panel.bottom() };
+            assert!((near - inset).abs() <= 0.51, "{edge:?} {panel:?} on {w}x{h}");
+        };
+        check_anchor(r);
         a.act(Act::ToggleAllApps, a.keyboard());
         a.settle();
         assert_eq!(a.screens[0].surface(Slot::Pop).unwrap().rect, r);
@@ -2494,9 +2501,14 @@ fn check_panel_motion(a: &mut App) -> Result<()> {
         a.open(What::Start, Some(id), None);
         a.settle();
         assert!(!a.st.start_all);
+        a.st.drafts.insert(Field::Search, TextBox::new("notepad"));
+        a.edited(Field::Search);
+        a.settle();
+        let search = a.screens[0].surface(Slot::Pop).unwrap().rect;
+        check_anchor(search);
         a.close(true);
         a.settle();
-        println!("Home {edge:?} kept {height}px through close, released input and restored {}px. Start centred.", strip.bottom - strip.top);
+        println!("Home {edge:?} kept {height}px through close, released input and restored {}px. Start {r:?}, search {search:?} on {w}x{h}.", strip.bottom - strip.top);
     }
     (a.motion, a.st.cfg.bar.edge, a.st.cfg.bar.floating_panels) = saved;
     a.dirty = topic::ALL;

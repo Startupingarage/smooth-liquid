@@ -103,24 +103,25 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     placed.into_iter().map(place).collect()
 }
 
-/// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
+    popover_at(st, ctx, from.cx(), size)
+}
+
+/// Centre Start horizontally on the invoking monitor. Its near edge stays
+/// attached to the bar when switching between pins, the catalogue and search.
+pub fn start(st: &State, ctx: Ctx, size: (f32, f32)) -> Rect {
+    popover_at(st, ctx, ctx.w * 0.5, size)
+}
+
+/// Keep the whole row clear, even when a notification makes the pill taller.
+fn popover_at(st: &State, ctx: Ctx, centre_x: f32, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
     let inset = MARGIN + bar::pill_height(st) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
-    let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
+    let x = (centre_x - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
     let y = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - h } else { inset };
     rect(x, y, w, h)
-}
-
-/// Centre Start on the monitor that received the click or Win key. Reserve
-/// equal space at both edges so the search field never crowds the dock.
-pub fn start(st: &State, ctx: Ctx, size: (f32, f32)) -> Rect {
-    let edge = MARGIN + bar::pill_height(st) + if st.cfg.bar.magnify { 16.0 } else { 10.0 };
-    let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
-    let h = size.1.min((ctx.h - 2.0 * edge).max(1.0));
-    rect(((ctx.w - w) * 0.5).round(), ((ctx.h - h) * 0.5).round(), w, h)
 }
 
 /// A panel of size `s` that floats next to `from`, away from the edge.
@@ -238,16 +239,22 @@ mod tests {
         }
     }
     #[test]
-    fn start_is_centred_on_the_invoking_screen_on_either_edge() {
-        for (w, h) in [(2560., 1440.), (1365., 767.), (800., 480.), (540., 960.), (512., 360.)] {
+    fn start_is_centred_horizontally_and_tracks_the_bar_on_either_edge() {
+        for (w, h) in [(2560., 1440.), (2000., 1125.), (1365., 767.), (800., 480.), (540., 960.), (512., 360.)] {
             let (ctx, mut st) = screen(w, h);
             for edge in [Edge::Top, Edge::Bottom] {
                 st.cfg.bar.edge = edge;
-                for size in [(640., 740.), (800., 478.), (512., 294.)] {
-                    let r = start(&st, ctx, size);
-                    assert!((r.cx() - w / 2.).abs() <= 0.51 && (r.cy() - h / 2.).abs() <= 0.51);
-                    assert!(r.x >= MARGIN && r.right() <= w - MARGIN);
-                    assert!(r.y >= STRIP && r.bottom() <= h - STRIP);
+                for magnify in [false, true] {
+                    st.cfg.bar.magnify = magnify;
+                    let inset = MARGIN + bar::PILL_H + if magnify { 16.0 } else { 10.0 };
+                    for size in [(640., 740.), (800., 478.), (512., 294.)] {
+                        let r = start(&st, ctx, size);
+                        assert!((r.cx() - w / 2.).abs() <= 0.51);
+                        assert_eq!(if edge == Edge::Top { r.y } else { h - r.bottom() }, inset);
+                        assert!(r.x >= MARGIN && r.right() <= w - MARGIN);
+                        assert!(r.y >= MARGIN && r.bottom() <= h - MARGIN);
+                        assert_eq!(r.h, size.1.min(h - inset - MARGIN));
+                    }
                 }
             }
         }
@@ -280,10 +287,15 @@ mod tests {
     fn start_and_search_share_an_anchor() {
         let (ctx, mut st) = screen(1920.0, 1080.0);
         st.cfg.bar.magnify = false;
-        for size in [(664.0, 516.0), (800.0, 478.0)] {
-            let r = start(&st, ctx, size);
-            assert_eq!((r.w, r.h), size);
-            assert_eq!((r.cx(), r.cy()), (ctx.w / 2., ctx.h / 2.));
+        for edge in [Edge::Top, Edge::Bottom] {
+            st.cfg.bar.edge = edge;
+            let near = |r: Rect| if edge == Edge::Top { r.y } else { r.bottom() };
+            let reference = popover(&st, ctx, rect(36., 8., 46., 46.), (384., 500.));
+            for size in [(664.0, 516.0), (800.0, 478.0)] {
+                let r = start(&st, ctx, size);
+                assert_eq!((r.w, r.h), size);
+                assert_eq!((r.cx(), near(r)), (ctx.w / 2., near(reference)));
+            }
         }
     }
     #[test]

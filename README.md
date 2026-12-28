@@ -2,7 +2,7 @@
 
 Плавающая панель задач для **Windows 11 x64** и **Windows 10 22H2 x64**. На панели есть меню «Пуск», управление музыкой, календарь и показатели системы. Зеленая папка открывает встроенный файловый менеджер RustyFiles.
 
-**[Скачать Smooth Liquid 0.5.12 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.12/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.12) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.12/SHA256SUMS.txt)
+**[Скачать Smooth Liquid 0.5.13 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.13/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.13) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.13/SHA256SUMS.txt)
 
 Для установки нужен только **Smooth-Liquid-Setup.exe** (60 МБ). Все модули уже внутри. Права администратора и учетная запись GitHub не требуются.
 
@@ -19,7 +19,7 @@
 
 ## Установка и первый запуск
 
-1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.12/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
+1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.13/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
 2. Запустите EXE. В режиме **Попробовать без установки** панель задач Windows и ее сочетания клавиш остаются на месте.
 3. Для постоянной работы выберите **Установить и запустить**. Если уже пробуете программу, сначала закройте пробную версию и снова откройте EXE. Ярлык **Smooth Liquid** появится в меню «Пуск».
 
@@ -38,13 +38,14 @@
 Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
 ```
 
-Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.12/SHA256SUMS.txt).
+Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.13/SHA256SUMS.txt).
 
 </details>
 
-## Что нового в 0.5.12
+## Что нового в 0.5.13
 
-- **Пуск** открывается по центру текущего экрана. У закрепленных приложений появились компактные строки с названиями. Нажмите **Все приложения**, чтобы развернуть каталог. Кнопка **Закрепленные** или **Esc** вернет прежний список. Поиск работает и при свернутом каталоге.
+- **Пуск** открывается прямо под верхней панелью или над нижней. По горизонтали меню остается в центре текущего монитора. Расстояние до панели сохраняется при переходе к поиску или полному списку.
+- **Закрепленные приложения** показаны компактными строками с названиями. Нажмите **Все приложения**, чтобы развернуть каталог. Кнопка **Закрепленные** или **Esc** вернет прежний список. Поиск работает и при свернутом каталоге.
 - **Капсула уведомлений** на широком экране отделена от приложений таким же промежутком, как виджеты справа. При закрытии меню нижняя часть панели остается видна до конца движения.
 - **RustyFiles** приглушает яркие участки под живым стеклом. На темных участках по-прежнему видны цвета фона.
 - **Запуск приложений** из панели работает и в том случае, если Liquid запустили из среды разработки с включенным служебным режимом Electron.
@@ -166,9 +167,9 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ## English
 
-[Download Smooth Liquid 0.5.12 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.12/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.12/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
+[Download Smooth Liquid 0.5.13 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.13/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.13/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
 
-**0.5.12** centres Start on the active display, puts the full app list behind a single button and keeps the closing panel visible throughout its animation. RustyFiles dims bright backgrounds under live glass. Electron apps launch correctly even when Liquid inherits Node mode from a development tool.
+**0.5.13** centres Start horizontally on the active display, just below the top bar or above the bottom bar. Switching to search or the full app list keeps the menu anchored to the bar. RustyFiles dims bright backgrounds under live glass. Electron apps launch correctly even when Liquid inherits Node mode from a development tool.
 
 **Automatic updates** from GitHub Releases are enabled for new profiles. Existing profiles keep their current settings. To change either switch, open **Settings → Updates**. Trial sessions require manual installation.
 
