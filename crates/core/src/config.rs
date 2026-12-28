@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
 use crate::feeds::Town;
@@ -204,7 +204,7 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
-    /// A separate opt-in. Existing profiles only opted into notifications.
+    /// Legacy profiles without this flag keep their check-only behavior.
     pub auto_install_updates: bool,
 }
 
@@ -588,6 +588,9 @@ impl Config {
     // Liquid layout regardless of the path or the display used to install it.
     fn first_run() -> Self {
         let mut c = Self::default();
+        // Apply only to a new profile. Serde defaults stay conservative for upgrades.
+        c.general.updates = true;
+        c.general.auto_install_updates = true;
         c.look.glass_preset = GlassPreset::Liquid;
         c.look.accent = "#4ade80".into();
         c.bar.hide_in_apps = true;
@@ -596,7 +599,9 @@ impl Config {
         c
     }
     pub fn load(path: &Path) -> Config {
-        let Some(t) = crate::store::read(path) else { return Config::first_run() };
+        // A locked or unreadable file also gives None. Do not treat it as a new installation.
+        let missing = matches!(path.try_exists(), Ok(false));
+        let Some(t) = crate::store::read(path) else { return if missing { Self::first_run() } else { Self::default() } };
         if t.parse::<toml::Table>().is_err() {
             // A slip made by hand would otherwise be lost for good with the next change.
             let _ = std::fs::copy(path, path.with_extension("broken.toml"));
@@ -732,7 +737,26 @@ mod tests {
     }
 
     #[test]
-    fn installing_updates_requires_a_separate_choice() {
+    fn only_a_new_profile_starts_with_automatic_updates() {
+        let path = std::env::temp_dir().join(format!("liquid-fresh-{}-{}.toml", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let mut c = Config::load(&path);
+        assert!(c.general.updates && c.general.auto_install_updates);
+        for (check, install) in [(true, true), (true, false), (false, false)] {
+            c.general.updates = check;
+            c.general.auto_install_updates = install;
+            c.save(&path).unwrap();
+            assert_eq!(Config::load(&path), c);
+        }
+        for (saved, check) in [("", false), ("[general]\nupdates = false", false), ("[general]\nupdates = true", true), ("[general]\nupdates = false\nauto_install_updates = true", false)] {
+            std::fs::write(&path, saved).unwrap();
+            let old = Config::load(&path);
+            assert_eq!((old.general.updates, old.general.auto_install_updates), (check, false));
+        }
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn legacy_checks_do_not_enable_installation() {
         let mut c = Config::parse("[general]\nupdates = true");
         assert!(c.general.updates && !c.general.auto_install_updates);
         c.general.auto_install_updates = true;
@@ -744,10 +768,10 @@ mod tests {
         assert_eq!(Config::default().bar.edge, Edge::Bottom);
     }
     #[test]
-    fn public_profile_is_local_and_keeps_apps_centred() {
+    fn public_profile_keeps_folder_associations_optional_and_apps_centred() {
         let fresh = Config::first_run();
         assert!(fresh.bar.files_button && fresh.bar.hide_in_apps && fresh.bar.hide_in_browser);
-        assert!(!fresh.modules.win_e && !fresh.modules.folders && !fresh.general.updates && !fresh.feeds.clipboard);
+        assert!(!fresh.modules.win_e && !fresh.modules.folders && !fresh.feeds.clipboard);
         let c = Config::default();
         use Island::*;
         assert_eq!(c.bar.order, [Pill, Memory, Cpu, Tray, Ai, Status, Apps]);

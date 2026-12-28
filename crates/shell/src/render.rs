@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 // Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
 //! Draws any view into a file, without touching the screen: `smooth --render home out.png`.
 //! Used to look at the interface while working on it, and for the pictures in the docs.
@@ -164,6 +164,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Files
         }
         "start" => What::Start,
+        "start-all" => {
+            st.start_all = true;
+            What::Start
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);

@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! A piece of glass: backdrop, tint, rim and content that all follow one shape.
 //!
 //! The shape is five numbers in one property set. Springs run on those numbers inside the
@@ -59,6 +59,13 @@ pub struct Shape {
     pub radius: f32,
 }
 
+/// Only the compositor animates the clip. When folding, keep the already
+/// painted panel above the new dock texture until the two are close in size.
+struct Morph {
+    until: Instant,
+    outgoing: Option<SpriteVisual>,
+}
+
 pub struct Glass {
     gfx: Rc<Gfx>,
     pub root: ContainerVisual,
@@ -79,6 +86,7 @@ pub struct Glass {
     pressed: Cell<bool>,
     lifted: Cell<f32>,
     fade_until: Cell<Option<Instant>>,
+    morph: RefCell<Option<Morph>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
 }
@@ -89,7 +97,7 @@ impl Glass {
     pub fn new(gfx: &Rc<Gfx>, overlay: (f32, f32)) -> Result<Glass> {
         let c = &gfx.compositor;
         let props = c.CreatePropertySet()?;
-        for n in NAMES.iter().chain(&[h!("ax"), h!("ay")]) {
+        for n in NAMES.iter().chain(&[h!("ax"), h!("ay"), h!("coverW"), h!("coverH")]) {
             props.InsertScalar(n, 0.0)?;
         }
         let expr = |e: &HSTRING| -> Result<ExpressionAnimation> {
@@ -119,6 +127,10 @@ impl Glass {
             v.StartAnimation(h!("Size"), &size)?;
             body.Children()?.InsertAtTop(v)?;
         }
+        // Reveal a full panel through the growing clip instead of stretching
+        // a whole desktop image into the first few pixels of a capsule.
+        backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w, g.coverW), Max(g.h, g.coverH))"))?)?;
+        backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - Max(g.w, g.coverW) * g.ax, g.py - Max(g.h, g.coverH) * g.ay, 0)"))?)?;
         let sheen = c.CreateSpriteVisual()?;
         sheen.StartAnimation(h!("Size"), &size)?;
         props.InsertScalar(h!("sweep"), -1.0)?;
@@ -168,6 +180,7 @@ impl Glass {
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
+            morph: RefCell::new(None),
             frost: RefCell::new(None),
         })
     }
@@ -191,6 +204,7 @@ impl Glass {
 
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
         let c = &self.gfx.compositor;
+        self.finish_morph()?;
         self.tint.SetIsVisible(!s.gpu)?;
         self.rim.SetIsVisible(!s.gpu)?;
         self.lens.replace(None);
@@ -315,8 +329,59 @@ impl Glass {
         self.move_to(shape, None)
     }
 
+    /// Prepare a dock <-> panel transition before changing the target. No
+    /// per-frame captures, texture resizes or Rust animation timer are needed.
+    pub fn begin_morph(&self, next: Shape, spring: Option<Spring>) -> Result<()> {
+        self.finish_morph()?;
+        let Some(spring) = spring else { return Ok(()) };
+        let old = self.target().rect;
+        let new = next.rect;
+        let mut outgoing = None;
+        if let Some(lens) = self.lens.borrow_mut().as_mut() {
+            if new.h > old.h {
+                self.props.InsertScalar(h!("coverW"), new.w)?;
+                self.props.InsertScalar(h!("coverH"), new.h)?;
+            } else if old.h > new.h && !lens.layer.stale() && lens.layer.brush().Surface().is_ok() {
+                let fresh = self.gfx.layer()?;
+                let panel = &lens.layer.visual;
+                panel.SetSize(Vector2 { X: old.w, Y: old.h })?;
+                let pos = format!("Vector3(g.px - {} * g.ax, g.py - {} * g.ay, 0)", old.w, old.h);
+                panel.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(pos))?)?;
+                let blend = format!("Clamp((g.h - {}) / {}, 0, 1)", new.h, new.h.max(1.0));
+                panel.StartAnimation(h!("Opacity"), &self.expr(&HSTRING::from(blend))?)?;
+                self.backdrop.Parent()?.Children()?.InsertAbove(panel, &self.backdrop)?;
+                outgoing = Some(panel.clone());
+                self.backdrop.SetBrush(fresh.brush())?;
+                lens.layer = fresh;
+                lens.last = None;
+                lens.gpu = false;
+            }
+        }
+        let until = Instant::now() + Duration::from_secs_f32(spring.settle(0.0005));
+        self.morph.replace(Some(Morph { until, outgoing }));
+        Ok(())
+    }
+
+    pub fn morphing(&self) -> bool {
+        self.morph.borrow().is_some()
+    }
+
+    fn finish_morph(&self) -> Result<()> {
+        if let Some(m) = self.morph.take() {
+            if let Some(v) = m.outgoing {
+                self.backdrop.Parent()?.Children()?.Remove(&v)?;
+            }
+            self.props.InsertScalar(h!("coverW"), 0.0)?;
+            self.props.InsertScalar(h!("coverH"), 0.0)?;
+        }
+        Ok(())
+    }
+
     /// Head for a shape. `None` jumps there.
     pub fn move_to(&self, s: Shape, spring: Option<Spring>) -> Result<()> {
+        if spring.is_none() {
+            self.finish_morph()?;
+        }
         let now = Instant::now();
         if let Some(lens) = self.lens.borrow_mut().as_mut() {
             if !lens.device_render {
@@ -443,10 +508,14 @@ impl Glass {
     }
     /// Finish a `pop_out`. Returns when to call again.
     pub fn tick(&self, now: Instant) -> Result<Option<Instant>> {
-        match self.fade_until.get() {
-            Some(t) if now >= t => self.hide().map(|_| None),
-            other => Ok(other),
+        let until = self.morph.borrow().as_ref().map(|m| m.until);
+        if until.is_some_and(|t| t <= now) {
+            self.finish_morph()?;
         }
+        if self.fade_until.get().is_some_and(|t| t <= now) {
+            self.hide()?;
+        }
+        Ok(until.filter(|t| *t > now).into_iter().chain(self.fade_until.get()).min())
     }
 }
 

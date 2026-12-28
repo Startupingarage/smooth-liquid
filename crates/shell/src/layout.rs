@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! Where the islands of one screen go.
 use crate::state::State;
 use crate::ui::Ctx;
@@ -49,6 +49,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
+    // Mirror the resting widget group. Opening a widget must not drag the
+    // greeting along, and a growing home panel keeps its centre when it can.
+    let widgets = items.iter().filter(|i| zone(i.kind) >= 2).map(|i| i.w + GAP).sum::<f32>();
+    let mirror = MARGIN + (widgets - GAP).max(0.0);
     let mut placed = row(&items, ctx.w, GAP);
     if let Some((owner, (width, _))) = grown {
         if let Some(p) = placed.iter_mut().find(|p| p.kind == owner) {
@@ -72,15 +76,17 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         p.x = right - p.w;
         right = p.x - GAP;
     }
-    // Center the launchers independently. The pill grows leftwards from
-    // their leading edge, so a change of song never pushes the Start button.
+    // Centre the launchers first. Narrow screens give up the spare gap before any icons.
     let left = MARGIN + placed.iter().find(|p| p.kind == Island::Pill).map_or(0.0, |p| p.w + GAP);
     let apps_x = placed.iter_mut().find(|p| p.kind == Island::Apps).map(|p| {
         p.x = ((ctx.w - p.w) * 0.5).round().clamp(left, (right - p.w).max(left));
         p.x
     });
     if let Some(p) = placed.iter_mut().find(|p| p.kind == Island::Pill) {
-        p.x = apps_x.map_or(MARGIN, |x| (x - GAP - p.w).max(MARGIN));
+        let closed = items.iter().find(|i| i.kind == Island::Pill).map_or(p.w, |i| i.w);
+        let centre = (mirror - closed * 0.5).max(MARGIN + closed * 0.5);
+        let limit = apps_x.map_or(right, |x| x - GAP) - p.w;
+        p.x = (centre - p.w * 0.5).round().clamp(MARGIN, limit.max(MARGIN));
     }
     let bottom = st.cfg.bar.edge == Edge::Bottom;
     let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
@@ -106,6 +112,15 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
     let y = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - h } else { inset };
     rect(x, y, w, h)
+}
+
+/// Centre Start on the monitor that received the click or Win key. Reserve
+/// equal space at both edges so the search field never crowds the dock.
+pub fn start(st: &State, ctx: Ctx, size: (f32, f32)) -> Rect {
+    let edge = MARGIN + bar::pill_height(st) + if st.cfg.bar.magnify { 16.0 } else { 10.0 };
+    let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
+    let h = size.1.min((ctx.h - 2.0 * edge).max(1.0));
+    rect(((ctx.w - w) * 0.5).round(), ((ctx.h - h) * 0.5).round(), w, h)
 }
 
 /// A panel of size `s` that floats next to `from`, away from the edge.
@@ -148,7 +163,13 @@ mod tests {
             for grown in [None, Some((Island::Pill, (460., 530.))), Some((Island::Status, (400., 600.)))] {
                 let v = islands(&st, &sh, &mut ctx, grown);
                 let at = |kind| v.iter().find(|p| p.0 == kind).unwrap().1;
-                assert_eq!(at(Island::Pill).right() + GAP, at(Island::Apps).x);
+                assert!(at(Island::Pill).right() + GAP <= at(Island::Apps).x);
+                if grown.is_none() {
+                    let a = at(Island::Apps);
+                    let left = a.x - at(Island::Pill).right();
+                    let right = at(Island::Memory).x - a.right();
+                    assert!((left - right).abs() <= 1.5, "uneven spacing {left} vs {right}");
+                }
                 assert!((at(Island::Apps).cx() - width * 0.5).abs() <= 0.51);
                 assert_eq!(at(Island::Status).right(), width - MARGIN);
                 assert!(at(Island::Memory).x > width * 0.5 && at(Island::Cpu).x > width * 0.5);
@@ -217,6 +238,22 @@ mod tests {
         }
     }
     #[test]
+    fn start_is_centred_on_the_invoking_screen_on_either_edge() {
+        for (w, h) in [(2560., 1440.), (1365., 767.), (800., 480.), (540., 960.), (512., 360.)] {
+            let (ctx, mut st) = screen(w, h);
+            for edge in [Edge::Top, Edge::Bottom] {
+                st.cfg.bar.edge = edge;
+                for size in [(640., 740.), (800., 478.), (512., 294.)] {
+                    let r = start(&st, ctx, size);
+                    assert!((r.cx() - w / 2.).abs() <= 0.51 && (r.cy() - h / 2.).abs() <= 0.51);
+                    assert!(r.x >= MARGIN && r.right() <= w - MARGIN);
+                    assert!(r.y >= STRIP && r.bottom() <= h - STRIP);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn popovers_clear_the_bar_on_both_edges() {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (800.0, 600.0), (540.0, 960.0)] {
@@ -243,12 +280,10 @@ mod tests {
     fn start_and_search_share_an_anchor() {
         let (ctx, mut st) = screen(1920.0, 1080.0);
         st.cfg.bar.magnify = false;
-        let button = rect(902.0, 1033.0, 36.0, 32.0);
-        for size in [(640.0, 615.0), (800.0, 478.0)] {
-            let r = popover(&st, ctx, button, size);
+        for size in [(664.0, 516.0), (800.0, 478.0)] {
+            let r = start(&st, ctx, size);
             assert_eq!((r.w, r.h), size);
-            assert_eq!(r.cx(), button.cx());
-            assert_eq!(r.bottom(), ctx.h - MARGIN - bar::PILL_H - 10.0);
+            assert_eq!((r.cx(), r.cy()), (ctx.w / 2., ctx.h / 2.));
         }
     }
     #[test]

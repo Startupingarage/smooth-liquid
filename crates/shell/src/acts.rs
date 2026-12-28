@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
@@ -76,7 +76,7 @@ impl App {
                 self.set(|c| c.bar.pins = Some(v));
             }
             Act::StartPin(id, on) => {
-                let mut v = crate::views::start::pinned(&self.st);
+                let mut v = crate::views::start::pinned(&self.st).to_vec();
                 v.retain(|p| *p != id);
                 if on {
                     v.push(id);
@@ -292,6 +292,10 @@ impl App {
                 self.st.sound.device.clone_from(&id);
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
                 self.dirty |= topic::SOUND;
+            }
+            Act::ToggleAllApps => {
+                self.st.start_all ^= true;
+                self.dirty |= topic::VIEW;
             }
             Act::TrayOpen => {
                 self.st.tray_open ^= true;

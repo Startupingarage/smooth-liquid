@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! One screen: its two windows, the islands and whatever is open above them.
 use crate::clips::Flight;
 use crate::layout;
@@ -406,9 +406,11 @@ impl Overlay {
                     let (_, mut s) = old.remove(k);
                     let held = shown.held.is_some_and(|h| h.0 == *i);
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
-                    // Growing swings a little, going back does not.
+                    let folds = !matches!(s.what, What::Island(_)) && matches!(what, What::Island(_));
                     let spring = match panel {
                         _ if held || unseen => None,
+                        _ if opens => motion.unfold(),
+                        _ if folds => motion.retreat(),
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
@@ -467,6 +469,7 @@ impl Overlay {
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                What::Start => layout::start(st, cx.ctx, s),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
@@ -493,6 +496,7 @@ impl Overlay {
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
+                    let anchor = if p.what == What::Start { (0.5, 0.5) } else { anchor };
                     let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
@@ -642,7 +646,9 @@ impl Overlay {
             || self.target.is_some()
             || self.shot_flight.is_some()
             || !self.fading_drags.is_empty()
-            || self.bar.iter().any(|(_, s)| !matches!(s.what, What::Island(_)));
+            // The input mask can shrink immediately, but the display HWND
+            // must still fit a folding panel until its compositor spring ends.
+            || self.bar.iter().any(|(_, s)| !matches!(s.what, What::Island(_)) || s.glass.morphing());
         if expanded {
             let _ = self.fit_host((0, self.m.h));
         } else {

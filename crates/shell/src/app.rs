@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! The program: one thread that waits, hears what happened, changes the state and repaints
 //! what the change touched. Between events it sleeps.
 use crate::icons::FACE;
@@ -1783,6 +1783,7 @@ impl App {
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
+                self.st.start_all = false;
                 self.st.drafts.insert(Field::Search, TextBox::default());
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));
@@ -2427,6 +2428,82 @@ pub fn start(run: Run) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+fn check_panel_motion(a: &mut App) -> Result<()> {
+    use windows::Win32::Foundation::RECT;
+    let (visual, id, height) = (a.screens[0].show, a.screens[0].m.id, a.screens[0].m.h);
+    let bounds = || -> Result<RECT> {
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(util::hwnd(visual), &mut r)? };
+        Ok(r)
+    };
+    let slot = Slot::Bar(Island::Pill);
+    let saved = (a.motion, a.st.cfg.bar.edge, a.st.cfg.bar.floating_panels);
+    a.st.cfg.bar.floating_panels = false;
+    let later = || Instant::now() + Duration::from_secs(2);
+    for edge in [Edge::Top, Edge::Bottom] {
+        a.motion = Motion { reduced: true, ..Default::default() };
+        a.st.cfg.bar.edge = edge;
+        a.dirty = topic::ALL;
+        a.settle();
+        let strip = bounds()?;
+        assert!(strip.bottom - strip.top < height);
+        a.motion = Motion::default();
+        a.open(What::Home, Some(id), None);
+        a.settle();
+        let home = a.screens[0].surface(slot).unwrap().rect;
+        assert!(a.screens[0].surface(slot).unwrap().glass.morphing());
+        a.screens[0].tick(later());
+        assert!(a.screens[0].surface(slot).unwrap().glass.gpu_ready());
+        for repeat in 0..2 {
+            a.close(true);
+            a.settle();
+            let fold = bounds()?;
+            assert_eq!(fold.bottom - fold.top, height, "the native window clipped a closing panel");
+            assert!(a.screens[0].surface(slot).unwrap().glass.morphing());
+            assert!(a.screens[0].hit(&a.st, home.cx(), home.cy()).is_none(), "a closing panel intercepted a click");
+            if repeat == 0 {
+                a.open(What::Home, Some(id), None);
+                a.settle();
+                a.screens[0].tick(later());
+                assert_eq!(a.panel(), Some(&What::Home));
+                assert!(a.screens[0].surface(slot).unwrap().glass.gpu_ready());
+            }
+        }
+        a.screens[0].tick(later());
+        let closed = bounds()?;
+        assert_eq!((closed.top, closed.bottom), (strip.top, strip.bottom));
+        a.motion.reduced = true;
+        a.open(What::Home, Some(id), None);
+        a.settle();
+        a.close(true);
+        a.settle();
+        assert!(!a.screens[0].surface(slot).unwrap().glass.morphing());
+        let closed = bounds()?;
+        assert_eq!((closed.top, closed.bottom), (strip.top, strip.bottom));
+        a.open(What::Start, Some(id), None);
+        a.settle();
+        let s = &a.screens[0];
+        let r = s.surface(Slot::Pop).unwrap().rect;
+        assert!((r.cx() - s.ctx.w / 2.0).abs() <= 0.51 && (r.cy() - s.ctx.h / 2.0).abs() <= 0.51);
+        a.act(Act::ToggleAllApps, a.keyboard());
+        a.settle();
+        assert_eq!(a.screens[0].surface(Slot::Pop).unwrap().rect, r);
+        a.close(true);
+        a.settle();
+        a.open(What::Start, Some(id), None);
+        a.settle();
+        assert!(!a.st.start_all);
+        a.close(true);
+        a.settle();
+        println!("Home {edge:?} kept {height}px through close, released input and restored {}px. Start centred.", strip.bottom - strip.top);
+    }
+    (a.motion, a.st.cfg.bar.edge, a.st.cfg.bar.floating_panels) = saved;
+    a.dirty = topic::ALL;
+    a.settle();
+    Ok(())
+}
+
 /// Run on a separate Windows desktop with an empty test profile. Drive the
 /// same Win-key handler as the keyboard hook, without sending keys to a game.
 #[cfg(test)]
@@ -2515,6 +2592,7 @@ fn win_panels_over_fullscreen() -> Result<()> {
     a.tick(Tick::Health);
     assert!(visible(visual) && visible(input));
     println!("Hidden visual/input recovered, trial, auto-hide and game respected");
+    check_panel_motion(&mut a)?;
 
     if let Some(dir) = std::env::var_os("SMOOTH_FILES_FIXTURE") {
         use crate::files::{Action, Place};

@@ -40,3 +40,138 @@ index 684b3cf..2a4f54f 100644
              cx.set_global(settings);
              if changed {
                  crate::settings::apply_window_theme(cx);
+diff --git a/crates/rf-glass/src/glass.hlsl b/crates/rf-glass/src/glass.hlsl
+index a395f26..aa4be23 100644
+--- a/crates/rf-glass/src/glass.hlsl
++++ b/crates/rf-glass/src/glass.hlsl
+@@ -244,6 +244,21 @@ float3 ApplyGradeTint(float3 c, float sat, float lum, float con, float4 tint)
+ }
+
+ // ---------------------------------------------------------------------------------------------------------------------------------
++// Smooth Liquid. Reduce transmission by 12% and compress bright patches locally.
++// Use the graded sample already in the shader. No screen readback or extra texture tap.
++// In the light theme protect dark text symmetrically. Keep the bevel and lens highlights.
++float3 LiquidTone(float3 c, float depth, float lens)
++{
++    if (uPass.y < 0.5 || uEffect.y > 0.0 || uEffect.z > 0.0) return c;
++    float light = step(0.5, dot(uTint.rgb, LUMA_W));
++    float3 pole = light.xxx;
++    float3 delta = lerp(c, uTint.rgb, 0.12) - pole;
++    float energy = sqrt(dot(delta * delta, LUMA_W));
++    float excess = max(energy - lerp(0.17, 0.11, light) - 0.045 * lens, 0.0);
++    float knee = excess * excess / ((excess + 0.145) * max(energy, 0.001));
++    return lerp(c, pole + delta * (1.0 - knee), smoothstep(1.6, 6.0, depth));
++}
++
+ // LENSES: pieces of clear glass on the window's glass (the selection pill of a list). Drawn after the window's own colour, in slot order.
+ // The same optics as the window (HeightProfile / RimShift), reading the same backdrop pyramid, but nearly without frost: the lens is the
+ // sharp, clear piece in the frosted pane. A lens is a rounded rectangle with a 1 px anti aliased outline, its coverage is multiplied by the
+@@ -318,6 +333,7 @@ float4 ApplyLens(uint i, float4 base, float2 pos)
+         c = saturate(c * (uB.w * uC.x) + 0.5 * (1.0 - uC.x));
+         c = saturate(c * uLensB.z);
+         c = lerp(c, uLensT.rgb, uLensT.a);
++        c = LiquidTone(c, D, 1.0);
+
+         // light: a highlight line just inside the edge, strongest on the side the light comes from, a soft glow behind it, and a faint
+         // dark line further in on the opposite side
+@@ -500,6 +516,7 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
+                 tint = lerp(tint, acTint, ac);
+             }
+             c = ApplyGradeTint(c, sat, lum, con, tint);
++        c = LiquidTone(c, D, 0.0);
+             if (ac > 0.0)
+             {
+                 // Subtle monochrome Acrylic micro-noise (+/- 1.0%, Interleaved Gradient Noise)
+diff --git a/crates/rf-glass/src/gpu.rs b/crates/rf-glass/src/gpu.rs
+index dc4d467..adb907a 100644
+--- a/crates/rf-glass/src/gpu.rs
++++ b/crates/rf-glass/src/gpu.rs
+@@ -36,6 +36,7 @@ const GUARD_WIDTH: u32 = 160;
+ /// The numbers of the "Regular" preset of the optical model (see the header of glass.hlsl). Lengths are CSS px (96 dpi).
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub(super) struct Look {
++    pub liquid: bool,
+     pub depth: f32,
+     pub bezel: f32,
+     pub max_bezel: f32,
+@@ -177,7 +178,12 @@ impl Look {
+         } else {
+             (piece(p.tint, d.tint, 0.0, 0.70, 0.92), 1.0)
+         };
++        // Profile identity stays constant for this process. Leave standalone RustyFiles alone.
++        static LIQUID: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+         Look {
++            liquid: *LIQUID.get_or_init(|| {
++                std::env::var("RUSTYFILES_INSTANCE").is_ok_and(|id| id.starts_with("Liquid-")) && std::env::var_os("RUSTYFILES_CONFIG_DIR").is_some()
++            }),
+             // The preset's rim (thickness 1.188, at most 30.6 px wide, 35 % of the frost at the edge) bent the backdrop too little to be
+             // noticed on a window (more bending at the edges was wanted). Wider, thicker and with less frost on it: the edge now reads the
+             // backdrop from up to about 77 px further in (was 39) and shows it almost sharp.
+@@ -930,6 +936,8 @@ pub(super) unsafe fn prep_with(r: &Renderer, region: &Region, src: &Source, extr
+         cb.pass = [1.0 / sw as f32, 1.0 / sh as f32, dw as f32, dh as f32];
+         r.pass(&r.ps_down, &region.rtv[m], dw, dh, &region.srv[m - 1], &cb);
+     }
++    // After the final downsample the glass pass owns the pass-specific constants.
++    cb.pass[1] = look.liquid as u8 as f32;
+     Prepared { cb }
+ }
+
+diff --git a/crates/rf-glass/src/look_tests.rs b/crates/rf-glass/src/look_tests.rs
+index b25053c..e7b6b1b 100644
+--- a/crates/rf-glass/src/look_tests.rs
++++ b/crates/rf-glass/src/look_tests.rs
+@@ -13,6 +13,7 @@ fn params(frost: f32, tint: f32, refraction: f32, saturation: f32) -> LookParams
+ /// theme is the one number that changed on purpose: its white veil, 0.35 then, is 0.82 now.
+ fn shipped(dark: bool) -> Look {
+     Look {
++        liquid: false,
+         depth: 1.6,
+         bezel: 0.421,
+         max_bezel: 44.0,
+diff --git a/crates/rf-glass/src/tests.rs b/crates/rf-glass/src/tests.rs
+index d7b6937..807b23d 100644
+--- a/crates/rf-glass/src/tests.rs
++++ b/crates/rf-glass/src/tests.rs
+@@ -82,6 +82,42 @@ pub(super) fn drivers() -> [bool; 2] {
+     [false, true] // hardware (or WARP if there is none), then WARP forced
+ }
+
++#[test]
++fn liquid_keeps_text_legible_over_mixed_backgrounds() {
++    if !can_draw() {
++        return;
++    }
++    // Bright content and saturated tiles next to a dark desktop, in one frame.
++    let src = picture(960, 320, |x, _| [[25; 3], [255; 3], [255, 215, 0], [255, 25, 30], [25, 95, 250]][x as usize / 192]);
++    for warp in drivers() {
++        for dark in [true, false] {
++            let look = Look::regular(dark, &LookParams { tint: 57.0, frost: 62.0, refraction: 37.0, saturation: 62.0 });
++            let render = |liquid| {
++                let out = render_with(&src, 960, 320, (0, 0, 960, 320), 16.0, &Look { liquid, ..look }, warp).unwrap();
++                [96, 288, 480, 672, 864].map(|x| {
++                    let [b, g, r, a] = px(&out, 960, x, 160);
++                    assert_eq!(a, 255);
++                    [r, g, b]
++                })
++            };
++            let original = render(false);
++            let liquid = render(true);
++            eprintln!("Liquid dark={dark} warp={warp} {original:?} -> {liquid:?}");
++            let intensity = |[r, g, b]: [u8; 3]| 0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32;
++            if dark {
++                assert!(liquid.iter().all(|&rgb| intensity(rgb) < 77.0));
++                assert!(intensity(original[1]) - intensity(liquid[1]) > 75.0);
++                assert!((intensity(original[0]) - intensity(liquid[0])).abs() < 5.0);
++            } else {
++                assert!(liquid.iter().all(|&rgb| intensity(rgb) > 195.0));
++                assert!(intensity(liquid[0]) > intensity(original[0]));
++            }
++            assert!(intensity(liquid[1]) > intensity(liquid[0]) + 20.0);
++            assert!(liquid[3][0] > liquid[3][2] && liquid[4][2] > liquid[4][0]);
++        }
++    }
++}
++
+ #[test]
+ fn uniform_grey_centre_is_grade_plus_tint() {
+     if !can_draw() {

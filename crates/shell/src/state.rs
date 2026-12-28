@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
@@ -209,6 +209,7 @@ pub enum Act {
     Output(String),
     Mixer,
     TrayOpen,
+    ToggleAllApps,
     Mute,
     MuteApp(String, bool),
     Mode(os::power::Mode),
@@ -377,6 +378,7 @@ pub struct State {
     pub sound: os::audio::Sound,
     pub mixer: bool,
     pub tray_open: bool,
+    pub start_all: bool,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     pub screens: Vec<os::power::Screen>,
@@ -471,6 +473,7 @@ impl State {
             sound: Default::default(),
             mixer: false,
             tray_open: false,
+            start_all: false,
             net: Default::default(),
             battery: None,
             screens: vec![],

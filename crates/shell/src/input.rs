@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
@@ -787,6 +787,7 @@ impl App {
         match f {
             Field::Search => {
                 (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
+                self.reveal = true;
                 self.later(Tick::Files, 120);
                 self.dirty |= topic::SEARCH;
             }
@@ -810,6 +811,11 @@ impl App {
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
+            VK_ESCAPE if self.panel() == Some(&What::Start) && self.st.start_all && !searching => {
+                self.st.start_all = false;
+                self.dirty |= topic::VIEW;
+                return;
+            }
             VK_ESCAPE if self.panel() == Some(&What::Files) && self.st.files.selected.take().is_some() => {
                 self.dirty |= topic::VIEW;
                 return;
@@ -839,6 +845,7 @@ impl App {
                 let n = self.st.results.len().min(crate::views::start::ROWS);
                 if n > 0 {
                     self.st.selected = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;
+                    self.reveal = true;
                     self.dirty |= topic::SEARCH;
                 }
                 return;

@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
@@ -153,7 +153,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Files => (format!("files-{}", st.cfg.modules.wide), st.files.serial.to_string()),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
-        What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
+        What::Start => (format!("start{}", st.draft(Field::Search).trim().is_empty()), start::expanded(st).to_string()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         w => (format!("{w:?}"), String::new()),
@@ -269,6 +269,7 @@ mod tests {
             let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
             let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
             let mut st = State::new(Default::default(), look);
+            start_catalogue_replaces_pins_in_place(&gfx, State::new(Default::default(), look), ctx);
             update_settings_opt_in_and_out(&gfx, &mut st, ctx);
             background_expands_in_place_and_keeps_pin_separate(&gfx, &mut st, ctx);
             calendar_follows_the_clock_without_covering_the_bar(&gfx, &mut st, ctx);
@@ -408,7 +409,11 @@ mod tests {
     }
 
     fn spots_at(gfx: &Gfx, st: &State, ctx: Ctx, what: &What, position: Option<f32>) -> Vec<Spot> {
-        let (w, h) = size(st, &gfx.shared, ctx, what);
+        let (mut w, mut h) = size(st, &gfx.shared, ctx, what);
+        if matches!(what, What::Start) {
+            let frame = crate::layout::start(st, ctx, (w, h));
+            (w, h) = (frame.w, frame.h);
+        }
         let mut spots = vec![];
         gfx.offscreen(w.ceil() as u32, h.ceil() as u32, 1.0, |p| {
             let mut ui = Ui::new(p, st, ctx);
@@ -449,6 +454,69 @@ mod tests {
             assert!(r.x >= 0.0 && r.y >= 0.0 && r.w > 0.0 && r.h > 0.0 && r.right() <= w && r.bottom() <= h, "{} {r:?} in {w}x{h}", s.label);
         }
         spots
+    }
+
+    fn start_catalogue_replaces_pins_in_place(gfx: &Gfx, mut st: State, ctx: Ctx) {
+        st.apps = (0..107).map(|i| smooth_platform::apps::App { id: format!("app-{i}"), name: format!("Example application {i}"), ..Default::default() }).collect();
+        st.cfg.bar.start_pins = Some(st.apps.iter().take(13).map(|app| app.id.clone()).collect());
+        st.recent = vec![("Read me".into(), "example.txt".into())];
+        st.cfg.search.recent = true;
+        st.cfg.search.all_apps = true;
+        let start = What::Start;
+        for (w, h) in [(1920., 1080.), (800., 480.), (540., 960.), (400., 600.)] {
+            let ctx = Ctx { w, h, ..ctx };
+            st.start_all = false;
+            let old = key(&st, &start);
+            let before = size(&st, &gfx.shared, ctx, &start);
+            let pins = spots(gfx, &st, ctx, &start);
+            let toggle = |items: &[Spot]| items.iter().find(|s| matches!(s.act, Act::ToggleAllApps)).unwrap().r;
+            let button = toggle(&pins);
+            assert!(pins.iter().any(|s| matches!(&s.alt, Act::Open(What::Menu(Menu::StartApp(id))) if id == "app-0")));
+            assert!(!pins.iter().any(|s| matches!(&s.act, Act::Launch(id) if id == "app-13")));
+            if w > 1000. {
+                assert_eq!(pins.iter().filter(|s| matches!(s.act, Act::Launch(_))).count(), 13);
+                assert!(pins.iter().any(|s| matches!(&s.act, Act::Url(path) if path == "example.txt")));
+            }
+            st.start_all = true;
+            assert_eq!(change(&old, &key(&st, &start)), Change::Content);
+            assert_eq!(before, size(&st, &gfx.shared, ctx, &start));
+            let all = spots(gfx, &st, ctx, &start);
+            assert_eq!(button, toggle(&all));
+            if w > 1000. {
+                // With 13 pins and one recent item, display seven whole rows.
+                let visible: Vec<_> = all.iter().filter(|s| matches!(s.act, Act::Launch(_))).collect();
+                assert_eq!(visible.len(), 14);
+                assert!(visible.iter().all(|s| s.r.h == visible[0].r.h));
+            }
+            let end = spots_at(gfx, &st, ctx, &start, Some(f32::MAX));
+            assert!(end.iter().any(|s| matches!(&s.act, Act::Launch(id) if id == "app-106")));
+            for items in [&pins, &all, &end] {
+                for (i, a) in items.iter().enumerate() {
+                    for b in &items[..i] {
+                        let (r, s) = (a.r, b.r);
+                        assert!(r.right() <= s.x || s.right() <= r.x || r.bottom() <= s.y || s.bottom() <= r.y, "{} overlaps {}", a.label, b.label);
+                    }
+                }
+            }
+        }
+        st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("Example"));
+        st.results = crate::search::results(&st, "Example");
+        assert!(st.results.len() >= start::ROWS);
+        for (w, h) in [(1366., 768.), (800., 480.), (512., 360.)] {
+            let ctx = Ctx { w, h, ..ctx };
+            let first = spots(gfx, &st, ctx, &start);
+            assert!(first.iter().any(|s| matches!(s.act, Act::Result(0))));
+            assert!(!first.iter().any(|s| matches!(s.act, Act::ToggleAllApps)));
+            let last = spots_at(gfx, &st, ctx, &start, Some(f32::MAX));
+            assert!(last.iter().any(|s| matches!(s.act, Act::Result(i) if i == start::ROWS - 1)));
+        }
+        st.drafts.remove(&Field::Search);
+        st.cfg.search.all_apps = false;
+        assert!(!start::expanded(&st));
+        assert!(!spots(gfx, &st, ctx, &start).iter().any(|s| matches!(s.act, Act::ToggleAllApps)));
+        st.cfg.bar.start_pins = Some(Vec::new());
+        st.recent.clear();
+        assert!(!spots(gfx, &st, ctx, &start).iter().any(|s| matches!(s.act, Act::Launch(_))));
     }
 
     fn update_settings_opt_in_and_out(gfx: &Gfx, st: &mut State, ctx: Ctx) {

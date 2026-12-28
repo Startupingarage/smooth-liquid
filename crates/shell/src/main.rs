@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod acts;
 mod app;
@@ -58,7 +58,15 @@ const HELP_RU: &str = "smooth [параметр]
 /// How long to wait for Explorer where there is nothing else to do.
 const PATIENCE: Duration = Duration::from_secs(2);
 
+// An Electron-based terminal or IDE can start the installer in Node mode.
+// Inheriting it makes desktop apps exit successfully without showing a window.
+// Clear only our copy, before creating the watchdog or any launch threads.
+fn prepare_launch_environment() {
+    std::env::remove_var("ELECTRON_RUN_AS_NODE");
+}
+
 fn main() {
+    prepare_launch_environment();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).map_or("", |s| s.as_str());
     let first = arg(0);
@@ -177,4 +185,20 @@ fn run(trial: bool, login: bool) {
             std::process::exit(guard::PANIC as i32);
         }
     }
+}
+
+#[test]
+fn desktop_launch_does_not_inherit_node_mode() {
+    // Use a separate process to avoid touching other tests' environment.
+    const CHILD: &str = "SMOOTH_TEST_LAUNCH_CHILD";
+    const NODE: &str = "ELECTRON_RUN_AS_NODE";
+    if std::env::var_os(CHILD).is_some() {
+        assert_eq!(std::env::var(NODE).as_deref(), Ok("1"));
+        prepare_launch_environment();
+        assert!(std::env::var_os(NODE).is_none());
+        assert!(std::env::var_os(CHILD).is_some());
+        return;
+    }
+    let status = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "desktop_launch_does_not_inherit_node_mode"]).env(CHILD, "1").env(NODE, "1").status().unwrap();
+    assert!(status.success());
 }

@@ -27,15 +27,18 @@ try {
         if ($LASTEXITCODE) { throw 'Cannot prepare RustyFiles source' }
         Copy-Item -LiteralPath $module -Destination $hook
     } else {
-        $other = @($status | Where-Object { $_ -notin @(' M crates/rf-app/src/lib.rs',' M crates/rf-app/src/look/app.rs','?? crates/rf-app/src/liquid_style.rs') })
+        $other = @($status | Where-Object { $_ -notin @(' M crates/rf-app/src/lib.rs',' M crates/rf-app/src/look/app.rs',' M crates/rf-glass/src/glass.hlsl',' M crates/rf-glass/src/gpu.rs',' M crates/rf-glass/src/look_tests.rs',' M crates/rf-glass/src/tests.rs','?? crates/rf-app/src/liquid_style.rs') })
         if ($other.Count -or !(Test-Path -LiteralPath $hook)) { throw 'Use a clean, dedicated RustyFiles checkout.' }
-        $diff = & git diff --no-color --no-ext-diff -- crates/rf-app/src/lib.rs crates/rf-app/src/look/app.rs
+        $diff = & git -c diff.suppressBlankEmpty=true diff --no-color --no-ext-diff -- crates/rf-app/src/lib.rs crates/rf-app/src/look/app.rs crates/rf-glass/src/glass.hlsl crates/rf-glass/src/gpu.rs crates/rf-glass/src/look_tests.rs crates/rf-glass/src/tests.rs
         if ($LASTEXITCODE -or ($diff -join [char]10) -cne ((Get-Content -LiteralPath $patch -Encoding UTF8) -join [char]10) -or
             (Get-FileHash -LiteralPath $hook).Hash -ne (Get-FileHash -LiteralPath $module).Hash) {
             throw 'Unexpected changes in RustyFiles sources. Use a clean checkout.'
         }
     }
     $flags = @('build','--locked','-p','rf-app','--bin','rustyfiles','--release','--jobs',$Jobs,'--target-dir',$target)
+    # Match the size-optimized module shipped since 0.5.10. Older versions
+    # will reject an installer over 64 MiB before checking its contents.
+    $flags += @("--config=profile.release.opt-level='s'","--config=profile.release.lto='off'",'--config=profile.release.codegen-units=8')
     if ($Offline) { $flags += '--offline' }
     & cargo @flags
     if ($LASTEXITCODE) { throw 'RustyFiles build failed' }

@@ -1,3 +1,4 @@
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! Springs that can be interrupted at any moment without a jump, and the motion
 //! tokens the shell is built from. No OS code.
 
@@ -160,7 +161,11 @@ impl Motion {
             Duration::from_secs_f32(ms / 1000.0 / self.k())
         }
     }
-    /// The pill growing into a panel, an island opening.
+    /// Large changes in height must stay inside the work area.
+    pub fn unfold(&self) -> Option<Spring> {
+        self.spring(21.0, 0.95)
+    }
+    /// Changing panels and navigating within an open panel.
     pub fn panel(&self) -> Option<Spring> {
         self.spring(15.0, 0.78)
     }
@@ -267,10 +272,23 @@ mod tests {
     #[test]
     fn reduced_motion_is_instant() {
         let m = Motion { reduced: true, ..Default::default() };
-        assert!(m.panel().is_none() && m.content_in().is_zero());
+        assert!(m.panel().is_none() && m.unfold().is_none() && m.retreat().is_none() && m.content_in().is_zero());
         let mut a = Animated::new(0.0);
         a.go(Instant::now(), 5.0, m.panel());
         assert_eq!(a.value(Instant::now()), 5.0);
+    }
+
+    #[test]
+    fn the_expanding_panel_does_not_bounce_past_the_screen() {
+        let s = Motion::default().unfold().unwrap();
+        assert!(s.overshoot() * 1440.0 < 1.0);
+        let mut last = 46.0;
+        for i in 1..=16 {
+            let (h, _) = s.sample(46.0, 0.0, 720.0, i as f32 / 60.0);
+            assert!(h > last);
+            last = h;
+        }
+        assert!(last > 700.0);
     }
 
     #[test]

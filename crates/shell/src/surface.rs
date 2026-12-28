@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Field, State, What};
@@ -321,6 +321,10 @@ impl Page {
                     let mut b = Body::new(cx, &self.root, area, total)?;
                     if swap {
                         b.scroll = 0.0;
+                        if matches!(w, What::Start) {
+                            let dy = if views::start::expanded(cx.st) { -10.0 } else { 10.0 };
+                            go(&b.scroller, h!("Offset.Y"), Some(dy * k), 0.0, cx.motion.follow(), Duration::ZERO)?;
+                        }
                         fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                         if let Some(old) = was {
                             self.retire(cx, old)?;
@@ -810,6 +814,7 @@ impl Surface {
         if change == views::Change::InPlace && other && !views::flows(&self.what, what) {
             change = views::Change::Page;
         }
+        let morph = matches!(self.what, What::Island(_)) != matches!(what, What::Island(_));
         self.what = what.clone();
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
@@ -836,6 +841,12 @@ impl Surface {
             if !into.is_zero() {
                 let (ax, ay) = self.glass.anchor();
                 for v in [&next.root, &next.above] {
+                    if morph {
+                        // Let the clip reveal the page once. Scaling the text
+                        // independently while it is being revealed looks like a jump.
+                        fade(v, Some(0.0), 1.0, into, out)?;
+                        continue;
+                    }
                     fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
                     // It opens up together with the glass.
                     v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
@@ -849,7 +860,11 @@ impl Surface {
             self.page.paint(cx, &self.glass, what, r, false)?;
         }
         self.rect = r;
-        self.glass.move_to(self.shape(cx, r), spring)
+        let shape = self.shape(cx, r);
+        if morph {
+            self.glass.begin_morph(shape, spring)?;
+        }
+        self.glass.move_to(shape, spring)
     }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {

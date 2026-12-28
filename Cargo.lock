@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "smooth-compose"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "smooth-motion",
  "smooth-shapes",
@@ -149,7 +149,7 @@ dependencies = [
 
 [[package]]
 name = "smooth-core"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "serde",
  "serde_json",
@@ -159,11 +159,11 @@ dependencies = [
 
 [[package]]
 name = "smooth-motion"
-version = "0.5.11"
+version = "0.5.12"
 
 [[package]]
 name = "smooth-platform"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "smooth-core",
  "windows",
@@ -173,14 +173,14 @@ dependencies = [
 
 [[package]]
 name = "smooth-shapes"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "smooth-shell"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "miniz_oxide",
  "rexplorer-core",

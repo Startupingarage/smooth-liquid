@@ -2,7 +2,7 @@
 
 Плавающая панель задач для **Windows 11 x64** и **Windows 10 22H2 x64**. На панели есть меню «Пуск», управление музыкой, календарь и показатели системы. Зеленая папка открывает встроенный файловый менеджер RustyFiles.
 
-**[Скачать Smooth Liquid 0.5.11 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.11/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.11) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.11/SHA256SUMS.txt)
+**[Скачать Smooth Liquid 0.5.12 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.12/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.12) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.12/SHA256SUMS.txt)
 
 Для установки нужен только **Smooth-Liquid-Setup.exe** (60 МБ). Все модули уже внутри. Права администратора и учетная запись GitHub не требуются.
 
@@ -19,13 +19,15 @@
 
 ## Установка и первый запуск
 
-1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.11/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
+1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.12/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
 2. Запустите EXE. В режиме **Попробовать без установки** панель задач Windows и ее сочетания клавиш остаются на месте.
 3. Для постоянной работы выберите **Установить и запустить**. Если уже пробуете программу, сначала закройте пробную версию и снова откройте EXE. Ярлык **Smooth Liquid** появится в меню «Пуск».
 
 При первом запуске панель находится снизу. Над развернутым приложением она скрывается. Чтобы вызвать ее, задержите указатель у нижнего края экрана примерно на четверть секунды. Нажмите правой кнопкой на часы, чтобы открыть меню. Автозапуск включается в разделе **Общие**.
 
-**Обновляетесь с 0.5.9?** Откройте **Настройки → Обновления → Проверить сейчас** или запустите новый установщик поверх текущей версии. Настройки сохранятся. Если RustyFiles открыт, дождитесь окончания операций с файлами, закройте старое окно и один раз запустите менеджер через зеленую папку. Дальше оформление меняется без перезапуска.
+При чистой установке включены проверка и автоматическая установка обновлений с GitHub. Оба переключателя находятся в разделе **Настройки → Обновления**.
+
+**Уже пользуетесь Liquid?** Откройте **Настройки → Обновления → Проверить сейчас** или запустите новый установщик поверх текущей версии. Настройки сохранятся. Если RustyFiles открыт, дождитесь окончания операций с файлами, закройте старое окно и один раз запустите менеджер через зеленую папку. Дальше оформление меняется без перезапуска.
 
 <details>
 <summary>Как проверить установщик без цифровой подписи</summary>
@@ -36,17 +38,18 @@
 Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
 ```
 
-Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.11/SHA256SUMS.txt).
+Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.12/SHA256SUMS.txt).
 
 </details>
 
-## Что исправлено в 0.5.11
+## Что нового в 0.5.12
 
-В предыдущих версиях Liquid каждые полторы секунды запрашивал у Windows весь список уведомлений. На некоторых компьютерах из-за этого служба уведомлений постоянно записывала данные на диск даже при отсутствии новых сообщений.
+- **Пуск** открывается по центру текущего экрана. У закрепленных приложений появились компактные строки с названиями. Нажмите **Все приложения**, чтобы развернуть каталог. Кнопка **Закрепленные** или **Esc** вернет прежний список. Поиск работает и при свернутом каталоге.
+- **Капсула уведомлений** на широком экране отделена от приложений таким же промежутком, как виджеты справа. При закрытии меню нижняя часть панели остается видна до конца движения.
+- **RustyFiles** приглушает яркие участки под живым стеклом. На темных участках по-прежнему видны цвета фона.
+- **Запуск приложений** из панели работает и в том случае, если Liquid запустили из среды разработки с включенным служебным режимом Electron.
 
-Теперь Liquid проверяет метки изменений. Пока список не меняется, открытие панели и фоновая проверка обходятся без повторной загрузки уведомлений. Если Windows временно не дает прочитать метки, Liquid переходит на редкую сверку.
-
-Для перехода с 0.5.10 откройте **Настройки → Обновления → Проверить сейчас** или запустите установщик поверх текущей версии. Настройки сохранятся. Очищать историю и перезапускать службы Windows не требуется.
+Исправление лишних обращений к уведомлениям из [версии 0.5.11](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.11) входит в этот выпуск.
 
 ## Стекло и совместимость
 
@@ -109,7 +112,7 @@ Liquid не закрывает приложения автоматически, 
 - **Искать обновления** проверяет GitHub при запуске и затем каждые шесть часов. Установку можно начать вручную через **Что нового**.
 - **Автообновление** включает проверку и загрузку. После закрытия панелей Smooth Liquid перезапустится с сохраненными настройками. Программа ждет выхода из полноэкранного режима и завершения сеанса фокусировки. В пробном режиме доступна только ручная установка.
 
-Оба переключателя по умолчанию выключены. Если вы включали проверку в старой версии, автоустановка останется выключенной. Отключение проверки выключает и автоустановку.
+С версии 0.5.12 в новом профиле оба переключателя включены. В существующих профилях сохраняется ваш выбор. Если раньше работала только проверка, автоматическую установку можно включить отдельно. При отключении проверки автоматическая установка тоже выключается.
 
 Перед заменой файла программа сверяет размер и SHA-256 с данными выпуска, затем проверяет номер версии. При неудачном старте предусмотрен откат. Версия, вызвавшая откат, автоматически повторно не устанавливается. Установщик пока без цифровой подписи издателя.
 
@@ -141,7 +144,7 @@ Liquid не закрывает приложения автоматически, 
 
 В Windows 11 режимы «Виджеты» и «Док» используют Windows Graphics Capture для окон под панелью. Изображение обрабатывается локально, кадры стекла не отправляются в сеть и не сохраняются на диск. Windows может запросить разрешение на захват без рамки. Если в запросе отказано, стандартный режим продолжит показывать рабочий стол без захвата окон. В режиме «Виджеты» Liquid получает от Проводника изображение рабочего стола со значками. При недоступности этого слоя остаются обои. Для работы без захвата окон в Windows 11 переключите фон на «Живой» или «Сплошной».
 
-История буфера обмена, чтение лимитов T3 Code и Codex и регулярная проверка версий по умолчанию выключены. Подключение Claude Code выполняется отдельно. Проверка обновлений обращается к этому репозиторию на GitHub. Погода, календари и активность GitHub используют сеть после настройки.
+История буфера обмена и чтение лимитов T3 Code и Codex по умолчанию выключены. Подключение Claude Code выполняется отдельно. Проверка обновлений обращается к этому репозиторию на GitHub. Погода, календари и активность GitHub используют сеть после настройки.
 
 ## Как вернуть панель Windows
 
@@ -163,9 +166,11 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ## English
 
-[Download Smooth Liquid 0.5.11 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.11/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.11/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
+[Download Smooth Liquid 0.5.12 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.12/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.12/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
 
-**0.5.11 fixes excessive disk writes** caused by repeatedly requesting the full Windows notification list. Update through Settings or run the installer over your current version. Your settings are preserved.
+**0.5.12** centres Start on the active display, puts the full app list behind a single button and keeps the closing panel visible throughout its animation. RustyFiles dims bright backgrounds under live glass. Electron apps launch correctly even when Liquid inherits Node mode from a development tool.
+
+**Automatic updates** from GitHub Releases are enabled for new profiles. Existing profiles keep their current settings. To change either switch, open **Settings → Updates**. Trial sessions require manual installation.
 
 Smooth Liquid is an independent fork of Smooth. The unsigned installer includes RustyFiles and runs without administrator privileges. Quit any running copy of the original Smooth. Choose **Try without installing** or **Install and start**. To restore the Windows taskbar, right-click the clock and choose **Quit**.
 
