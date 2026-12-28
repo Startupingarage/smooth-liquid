@@ -59,3 +59,24 @@ foreach ($p in $packages) {
     }
     Assert-ModuleDigest $exe $p.Sha
 }
+
+# Older Liquid versions accept updates up to 64 MiB. Compress verified
+# helpers for distribution. Installed copies are still verified as raw EXEs.
+foreach ($p in $packages) {
+    $dir = Join-Path $base $p.Name
+    $exe = Join-Path $dir ($p.Name + '.exe')
+    Assert-ModuleDigest $exe $p.Sha
+    $dest = Join-Path $dir ($p.Name + '.deflate')
+    $raw = [IO.File]::OpenRead($exe)
+    $packed = [IO.MemoryStream]::new()
+    try {
+        $encoder = [IO.Compression.DeflateStream]::new($packed, [IO.Compression.CompressionLevel]::Optimal, $true)
+        try { $raw.CopyTo($encoder) } finally { $encoder.Dispose() }
+        $packed.Position = 0
+        if (!(Test-Path -LiteralPath $dest) -or (Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -InputStream $packed).Hash) {
+            [IO.File]::WriteAllBytes($dest, $packed.ToArray())
+        }
+    } finally { $raw.Dispose(); $packed.Dispose() }
+}
+
+& (Join-Path $PSScriptRoot 'Prepare-RustyFiles.ps1') -Offline:$Offline

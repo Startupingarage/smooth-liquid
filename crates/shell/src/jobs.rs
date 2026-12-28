@@ -28,6 +28,7 @@ pub mod wallpaper;
 pub enum Msg {
     FilePanel(crate::files::Reply),
     FileWindowFailed,
+    FileWindowFallback,
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),

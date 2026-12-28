@@ -38,8 +38,7 @@ try {
         & rustc --edition 2021 -O -C strip=symbols (Join-Path $PSScriptRoot 'smooth-windres.rs') -o $env:WINDRES
         if ($LASTEXITCODE -ne 0) { throw 'Resource helper failed.' }
     }
-    # The full manager is a separate Rust workspace sharing the same GPU
-    # compositor. Never fetch the stock application as a ready-made binary.
+    # Build the fallback rexplorer from source with the Liquid compositor.
     $managerTarget = Join-Path $target 'manager'
     $managerManifest = Join-Path $root 'modules\rexplorer\Cargo.toml'
     $managerFlags = @('--manifest-path',$managerManifest,'--locked','--release','-p','rexplorer','--bin','rexplorer','-j',$Jobs,'--target-dir',$managerTarget)
@@ -59,6 +58,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
     $program = Get-Item -LiteralPath (Join-Path $target 'release\smooth.exe')
     if ($program.VersionInfo.ProductName -ne 'Smooth Liquid') { throw 'Windows resources missing.' }
+    if ($program.Length -gt 64MB) { throw 'Setup exceeds the download limit of installed Liquid versions.' }
     $version = & $program.FullName --version | Out-String
     if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne "Smooth Liquid $($program.VersionInfo.ProductVersion)") {
         throw 'Startup or version check failed.'

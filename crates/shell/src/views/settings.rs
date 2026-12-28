@@ -212,26 +212,43 @@ fn modules(l: &mut List) {
         let open = line.cut_right(100.);
         l.ui.button(open.center(100., 34.), None, tr("Open"), Kind::Primary, Act::Files(crate::files::Action::Launch));
         line.cut_right(8.);
-        let label = tr("rexplorer settings");
+        let label = tr("File manager settings");
         let s = l.ui.spot(line, label, 13., Act::Set(Rc::new(|cfg| cfg.modules.collapsed ^= true)));
         s.tip = Some(label.into());
         l.ui.p.icon(if cfg.modules.collapsed { g::DOWN } else { g::UP }, line.cut_right(28.), 13., c.dim);
-        let description = tr("Built into Liquid · fd and dust");
+        let description = if cfg.modules.rustyfiles { tr("HyperGlass · Two panes · Ctrl+Shift+D") } else { tr("Built into Liquid · fd and dust") };
         if l.ui.p.measure(description, 12., 400) <= line.w {
             line.cut_top(13.);
-            l.ui.text("rexplorer", line.cut_top(24.), 16., 600, c.text);
+            l.ui.text(cfg.modules.manager(), line.cut_top(24.), 16., 600, c.text);
             l.ui.text(description, line.cut_top(21.), 12., 400, c.dim);
         } else {
-            l.ui.text("rexplorer", line, 16., 600, c.text);
+            l.ui.text(cfg.modules.manager(), line, 16., 600, c.text);
         }
     }
     if cfg.modules.collapsed {
         return;
     }
+    l.pick(
+        tr("File manager"),
+        "",
+        picks!(cfg.modules.rustyfiles, modules.rustyfiles;
+        "RustyFiles" => true, "rexplorer" => false),
+    );
     l.toggle(tr("Files next to Start"), "", cfg.bar.files_button, |c| c.bar.files_button ^= true);
-    l.toggle(tr("Open with Win+E"), tr("While Liquid runs, Win+E opens rexplorer"), cfg.modules.win_e, |c| c.modules.win_e ^= true);
+    l.toggle(tr("Open with Win+E"), tr("While Liquid runs, Win+E opens the selected manager"), cfg.modules.win_e, |c| c.modules.win_e ^= true);
 
-    l.section(tr("File tools"));
+    if cfg.modules.rustyfiles {
+        l.section(tr("RustyFiles settings apply on the next launch"));
+        l.pick(
+            tr("Window glass"),
+            tr("Auto prefers matte with limited VRAM or high GPU load"),
+            picks!(cfg.modules.file_glass, modules.file_glass;
+            tr("Adaptive") => FileGlass::Auto, tr("Live glass") => FileGlass::Live, tr("Matte") => FileGlass::Matte),
+        );
+        l.toggle(tr("Space preview"), tr("Preview the selected file inside RustyFiles"), cfg.modules.directlook, |c| c.modules.directlook ^= true);
+        l.toggle(tr("Browse archives as folders"), tr("Browse ZIP, RAR and 7z without unpacking first"), cfg.modules.browse_archives, |c| c.modules.browse_archives ^= true);
+    }
+    l.section(tr("Quick panel and rexplorer"));
     for (glyph, name, sub, on, set) in [
         (g::SEARCH, tr("Search subfolders"), tr("fd searches by name as you type"), cfg.modules.fd, (|c: &mut Config| c.modules.fd ^= true) as fn(&mut Config)),
         (g::DISK, tr("Folder sizes"), tr("dust scans the current folder on request"), cfg.modules.dust, |c| c.modules.dust ^= true),
@@ -260,7 +277,7 @@ fn modules(l: &mut List) {
     }
 
     l.section(tr("Folder contents"));
-    l.toggle(tr("Default for local folders"), tr("While Liquid runs, open ordinary folders in rexplorer. Keep the Windows desktop and special folders."), cfg.modules.folders, |c| {
+    l.toggle(tr("Default for local folders"), tr("Open local folders in the selected manager while Liquid is running. Special folders stay in Windows."), cfg.modules.folders, |c| {
         c.modules.folders ^= true
     });
     l.toggle(tr("Show hidden files"), tr("Protected system files stay hidden"), cfg.modules.show_hidden, |c| c.modules.show_hidden ^= true);
@@ -278,6 +295,70 @@ fn modules(l: &mut List) {
     l.button(tr("Glass"), tr("Files and the bar share theme, tint and refraction"), tr("Appearance"), Act::Open(What::Settings(Page::Look)));
     tint(l);
     edge_refraction(l);
+}
+
+/// Small swatches use only vector primitives. No extra capture or GPU
+/// surfaces are needed while comparing materials, even in Economy.
+fn glass_presets(l: &mut List) {
+    use GlassPreset::*;
+    let choices = [
+        (Economy, tr("Economy"), tr("Solid panels without blur or live capture")),
+        (Frosted, tr("Frosted"), tr("Soft system blur without refraction")),
+        (Liquid, "Liquid", tr("Live refraction and adaptive glass in RustyFiles")),
+        (Custom, tr("Custom"), tr("Your last manual glass settings")),
+    ];
+    let current = l.ui.st.cfg.look.glass_preset;
+    let c = l.ui.c;
+    let cols = if l.a.w < 360. { 2 } else { 4 };
+    let gap = 7.;
+    let width = (l.a.w + gap) / cols as f32 - gap;
+    l.section(tr("Glass presets"));
+    let area = l.a.cut_top(79. * (choices.len() / cols) as f32);
+    let mut hint = "";
+    for (i, (kind, title, detail)) in choices.into_iter().enumerate() {
+        let active = current == kind;
+        if active {
+            hint = detail;
+        }
+        if l.dry {
+            continue;
+        }
+        let r = rect(area.x + (width + gap) * (i % cols) as f32, area.y + 3. + 79. * (i / cols) as f32, width, 72.);
+        let spot = l.ui.spot(r, title, ROW_RADIUS, Act::Set(Rc::new(move |cfg| cfg.set_glass_preset(kind))));
+        spot.detail = tr("Glass presets").into();
+        spot.tip = Some(detail.into());
+        spot.role = Role::Radio(active);
+        let p = &*l.ui.p;
+        p.fill(r, ROW_RADIUS, if active { c.accent.alpha(if c.dark { 0.15 } else { 0.21 }) } else { c.card });
+        if active {
+            p.stroke(r.inset(0.8, 0.8), ROW_RADIUS, 1.5, c.accent);
+            p.icon(g::CHECK, rect(r.right() - 23., r.y + 5., 18., 18.), 11., c.accent);
+        }
+        let x = r.cx();
+        let y = r.y + 26.;
+        if kind == Custom {
+            for (dy, dx) in [(-8., -6.), (0., 7.), (8., -2.)] {
+                p.fill(rect(x - 15., y + dy - 1., 30., 2.), 1., c.dim.alpha(0.65));
+                p.circle(x + dx, y + dy, 3.5, c.accent);
+            }
+        } else {
+            // Keep the same silhouette and vary occlusion and edge light.
+            p.circle(x - 10., y - 5., 10., c.accent);
+            let tile = rect(x - 13., y - 8., 33., 21.);
+            let opacity = match kind {
+                Economy => 1.,
+                Frosted => 0.80,
+                _ => 0.32,
+            };
+            p.fill(tile, 6., c.solid.mix(c.text, 0.22).alpha(opacity));
+            p.stroke(tile, 6., 1., c.text.alpha(if kind == Liquid { 0.72 } else { 0.34 }));
+            if kind == Liquid {
+                p.fill(rect(tile.x + 5., tile.y + 3., 13., 1.5), 0.75, c.text.alpha(0.8));
+            }
+        }
+        l.ui.center(title, rect(r.x + 3., r.y + 44., r.w - 6., 20.), 12.5, if active { 600 } else { 400 }, c.text);
+    }
+    l.note(if !l.ui.st.look.transparency { tr("Glass effects are off in Windows") } else { hint });
 }
 
 fn tint(l: &mut List) {
@@ -311,7 +392,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Step aside for games"), tr("Hides everything and lets go of the keyboard while a game is full screen"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
         }
         Page::Look => {
-            l.section(tr("Glass"));
+            glass_presets(l);
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             let wallpaper_only = std::env::var_os("SMOOTH_NO_GPU").is_some();
             l.pick(
@@ -374,7 +455,7 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
-            l.button("rexplorer", tr("Folders, file search and disk usage"), tr("Modules"), Act::Open(What::Settings(Page::Modules)));
+            l.button(cfg.modules.manager(), tr("Folders, file search and disk usage"), tr("Modules"), Act::Open(What::Settings(Page::Modules)));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;
@@ -614,13 +695,33 @@ const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "use
 fn accent(l: &mut List) {
     let st = l.ui.st;
     let cur = st.cfg.look.accent.clone();
-    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 321.0) else { return };
     let c = l.ui.c;
     let choices = ["", "windows", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
-    let mut x = q.right();
-    for hex in choices.iter().rev() {
-        let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
-        x -= 31.0;
+    let sub = tr("Automatic follows the wallpaper");
+    let available = l.a.w - 2. * ROW_PAD;
+    let cols = if available < 310. { 5 } else { 10 };
+    let grid = if available < 455. {
+        // At high DPI a fixed row of ten circles can start outside the view.
+        let lines = l.ui.p.shared().measure(sub, 12., 400, Some(available)).1;
+        let height = 32. * (choices.len() / cols) as f32;
+        let row = l.a.cut_top(lines + height + 52.).inset(0., 3.);
+        if l.dry {
+            return;
+        }
+        l.ui.p.fill(row, ROW_RADIUS, c.card);
+        let mut content = row.inset(ROW_PAD, 8.);
+        l.ui.text(tr("Accent"), content.cut_top(20.), 13.5, 400, c.text);
+        l.ui.para(sub, content.cut_top(lines + 2.), 12., c.dim);
+        content.cut_top(6.);
+        content.cut_top(height)
+    } else {
+        let Some(q) = l.row(tr("Accent"), sub, 321.) else { return };
+        rect(q.right() - 310., q.cy() - 16., 310., 32.)
+    };
+    let step = grid.w / cols as f32;
+    for (i, hex) in choices.iter().enumerate() {
+        let cell = rect(grid.x + (i % cols) as f32 * step, grid.y + (i / cols) as f32 * 32., step, 32.);
+        let r = cell.center(26., 26.);
         let letter = match *hex {
             "" => "A",
             "windows" => "W",

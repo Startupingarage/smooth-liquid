@@ -1,8 +1,8 @@
 # Smooth Liquid
 
-**[Скачать для Windows 11 x64](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/Smooth-Liquid-Setup.exe)**　·　[Смотреть демо, 27 секунд](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.8/Smooth-Liquid.mp4)　·　[Все выпуски](https://github.com/Startupingarage/smooth-liquid/releases)　·　[SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/SHA256SUMS.txt)
+**[Скачать для Windows 11 x64](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/Smooth-Liquid-Setup.exe)**　·　[Демо 0.5.8, 27 секунд](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.8/Smooth-Liquid.mp4)　·　[Все выпуски](https://github.com/Startupingarage/smooth-liquid/releases)　·　[SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/SHA256SUMS.txt)
 
-Плавающая панель задач с живым стеклом. Откройте зеленую папку рядом с «Пуском», чтобы найти файл или проверить, что занимает место на диске. Музыка, календарь и управление памятью тоже доступны с панели.
+Плавающая панель задач с настраиваемым стеклом и файловым менеджером RustyFiles. В одном установщике есть две панели для файлов, просмотр по пробелу, поиск, анализ места на диске, календарь, музыка и управление памятью.
 
 <a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.8/Smooth-Liquid.mp4">
   <picture>
@@ -11,7 +11,7 @@
   </picture>
 </a>
 
-*Интерфейс отрисован самой программой на вымышленных данных. [Статичный обзор](docs/overview.png) · [Что изменилось в 0.5.8](CHANGES.md)*
+*В ролике показана версия 0.5.8 с rexplorer и демонстрационными данными. В версии 0.5.9 зеленая папка по умолчанию открывает RustyFiles. [Статичный обзор](docs/overview.png) · [Что изменилось в 0.5.9](CHANGES.md)*
 
 ## Установка
 
@@ -25,19 +25,35 @@
 
 > Установщик пока без цифровой подписи. Для проверки файла выполните в PowerShell `Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256` и сравните результат с [контрольной суммой](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/SHA256SUMS.txt).
 
+## Как выбрать стекло
+
+<p>
+  <a href="docs/presets.png"><img src="docs/presets.png" width="49%" alt="Оформление. Выбран пресет Liquid, рядом доступны Эконом, Матовый и Свой."></a>
+  <a href="docs/modules.png"><img src="docs/modules.png" width="49%" alt="Модули. Выбран RustyFiles с автоматическим выбором стекла, просмотром и архивами."></a>
+</p>
+
+Откройте **Настройки → Оформление → Пресеты стекла**. Панель меняется сразу. Чтобы применить новый фон в RustyFiles, закройте все окна файлового менеджера и откройте его снова.
+
+- **Эконом**. Сплошной фон без размытия и захвата окон для стекла.
+- **Матовый**. Системное размытие Windows без преломления.
+- **Liquid**. Живое стекло с преломлением по краям. Для RustyFiles включается автоматический выбор.
+- **Свой**. Возвращает последние ручные настройки фона, тонировки, преломления и стекла RustyFiles. Измените один из этих параметров, чтобы настроить свой вариант.
+
+При первом запуске на адаптере с 2 ГБ выделенной видеопамяти или меньше, а также при недоступных данных об адаптере, программа выбирает «Матовый». В остальных случаях она начинает с Liquid. Обновление сохраняет текущий вид, акцент и разрешения.
+
+**Настройки → Модули → Стекло окна** позволяет выбрать фон RustyFiles отдельно. В режиме **Авто** при запуске учитываются выделенная видеопамять и загрузка графических очередей. При нагрузке от 85%, объеме памяти до 2 ГБ включительно или недоступных данных используется матовое стекло. Режим **Живое** учитывает общие настройки прозрачности и захвата. **Матовое** оставляет системное размытие. Для полностью непрозрачного окна выберите «Эконом» в оформлении.
+
 ## Что умеет зеленая папка
 
-Нажмите на зеленую папку рядом с «Пуском». В полном окне **rexplorer** есть вкладки, боковая панель, быстрый доступ и просмотр файлов. Потяните за свободное место рядом со вкладками, чтобы переместить окно. Двойной щелчок развернет его. Нажмите **F11**, чтобы войти в полноэкранный режим или выйти из него.
+Нажмите на зеленую папку рядом с «Пуском», чтобы открыть [RustyFiles 1.3.4](https://github.com/gelenmedya/rustyfiles/releases/tag/v1.3.4). Файловый менеджер работает в своем процессе с отдельным профилем. Панель задач, меню «Пуск» и обновления остаются под управлением Liquid.
 
-- **Поиск.** Введите часть имени в поле поиска. [fd](https://github.com/sharkdp/fd) ищет в текущей папке и подпапках на локальном диске.
-- **Размеры.** Нажмите кнопку на панели инструментов. [dust](https://github.com/bootandy/dust) подсчитает занятое место. На карте самые большие папки займут больше площади.
-- **Стекло.** Настройте тему, тонировку и преломление в разделе **Оформление**. Изменения применяются к панели и окну rexplorer.
-- **Модули.** Нажмите правой кнопкой на зеленую папку, чтобы настроить rexplorer. Здесь можно открыть **Быструю панель** с компактным и широким видами, а также изменить параметры поиска и показа скрытых файлов.
-- **Открывать по Win+E** вызывает rexplorer с клавиатуры. Параметр **По умолчанию для локальных папок** меняет открытие обычных папок на время работы Liquid. Рабочим столом и специальными папками по-прежнему управляет Windows. Оба параметра включаются по желанию.
+- Нажмите **Ctrl+Shift+D**, чтобы работать с двумя папками в одном окне.
+- Выберите файл и нажмите **Пробел**, чтобы открыть просмотр. Повторное нажатие закроет его.
+- В RustyFiles открывайте архивы **ZIP, RAR и 7z** как папки. В резервном rexplorer файлы RAR открываются через связанное приложение Windows.
+- Нажмите правой кнопкой на зеленую папку, чтобы перейти в **Модули**. Здесь можно переключиться на [rexplorer](modules/rexplorer/ORIGIN.md), настроить просмотр и архивы или открыть **Быструю панель**. При ошибке запуска RustyFiles программа пробует открыть резервный менеджер.
+- **Открывать по Win+E** вызывает выбранный менеджер с клавиатуры. **По умолчанию для локальных папок** меняет открытие обычных папок на время работы Liquid. Оба параметра включаются по желанию. Рабочим столом и специальными папками по-прежнему управляет Windows.
 
-Все компоненты входят в один установщик и обновляются вместе с Liquid. Отдельно установленный [rexplorer](https://github.com/CodingDiego/rexplorer) сохраняет свой профиль. [Что изменено в модуле](modules/rexplorer/ORIGIN.md).
-
-Быстрая панель показывает до 96 строк. Поиск по имени и расчет размеров через встроенные инструменты ограничены по времени. В полном окне при недоступности инструмента rexplorer может продолжить работу собственными средствами.
+В быстрой панели и rexplorer работают [fd](https://github.com/sharkdp/fd) для поиска в подпапках и [dust](https://github.com/bootandy/dust) для оценки размеров папок. Быстрая панель показывает до 96 строк. Поиск и расчет размеров ограничены по времени. Все модули входят в установщик и обновляются вместе с Liquid.
 
 ## Как проверить память
 
@@ -53,7 +69,6 @@ Liquid не закрывает приложения автоматически, 
 - **Сеть и звук** открывают быстрые настройки. Нажмите **В фоне**, чтобы развернуть значки фоновых приложений. Также работает **Win+B**.
 - Щелчок за пределами открытой панели закрывает ее. Клик по другому приложению доходит до него сразу.
 - **Состав панели** доступен по правому клику на капсуле. Можно добавить диск, сеть и «Обои». В комплекте восемь фонов 4К. Программа меняет обои только по вашему выбору. Фон капсул и меню обновляется без перезапуска, в том числе при смене обоев в Windows. Если вы выбрали цвет акцента вручную, он сохранится.
-- **Стекло** настраивается в разделе **Оформление**. По умолчанию выбраны «Виджеты» с преломлением по краям. Стекло подстраивается под каждый участок фона, чтобы подписи оставались видны поверх светлых и темных окон. Для обычного системного размытия выберите «Живой», для непрозрачного фона — «Сплошной».
 - На небольших экранах часть подписей и график процессора скрываются, чтобы оставить место для приложений.
 
 ## Как обновить Smooth Liquid
@@ -115,4 +130,4 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ---
 
-**English** · Smooth Liquid is an independent fork of Smooth for Windows 11 x64. [Download the installer](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/Smooth-Liquid-Setup.exe), quit any running copy of the original Smooth and choose **Install and start** or **Try without installing**. Installation is per user and does not require elevation. Right-click the clock capsule and choose **Quit** to restore the Windows taskbar. The executable is unsigned. The green folder opens the integrated rexplorer, with fd search and dust disk usage included. [Watch the demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.8/Smooth-Liquid.mp4) or read the [build instructions](BUILDING.md).
+**English** · Smooth Liquid is an independent fork of Smooth for Windows 11 x64. [Download the installer](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/Smooth-Liquid-Setup.exe), quit any running copy of the original Smooth and choose **Install and start** or **Try without installing**. Installation is per user and does not require elevation. Right-click the clock capsule and choose **Quit** to restore the Windows taskbar. The executable is unsigned. The green folder opens RustyFiles. Press Ctrl+Shift+D for dual panes or Space to preview a file. Choose a glass preset in Appearance. The optional rexplorer and quick panel include fd and dust. [Watch the 0.5.8 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.8/Smooth-Liquid.mp4) or read the [build instructions](BUILDING.md).

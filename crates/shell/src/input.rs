@@ -1062,7 +1062,7 @@ impl App {
             }
             Key::Search => toggle(self, What::Start),
             Key::Clips => toggle(self, What::Clips),
-            Key::Files if self.st.cfg.modules.win_e && !self.game => self.rexplorer(None),
+            Key::Files if self.st.cfg.modules.win_e && !self.game => self.open_files(None),
             Key::Files => {}
             Key::Quick => toggle(self, What::Quick(Quick::Main)),
             Key::Tray => {

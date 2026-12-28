@@ -345,12 +345,28 @@ mod tests {
         assert_eq!(a, show_dir(Path::new("C:\\x\\a.rar")));
     }
 
+    // Liquid omits the non-free RAR reader. Model the listing explicitly
+    // and exercise the real cache and drag paths with a complete member.
+    fn sample_listing(rar: &Path) -> ArchiveListing {
+        let docs = entry("docs", true, 0, 0);
+        let file = Entry { path: "docs\\a.txt".into(), parent: "docs".into(), ..entry("a.txt", false, 5, 0) };
+        ArchiveListing { archive: rar.into(), dir: String::new(), entries: vec![docs, file], solid: false }
+    }
+
+    fn seed_member(root: &Path) {
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/a.txt"), b"hello").unwrap();
+    }
+
     #[test]
     fn extract_into_reuses_and_stays_inside() {
         let dir = std::env::temp_dir().join(format!("rexplorer-archive_view-into-{}", std::process::id()));
         let rar = fixture(&dir);
-        let e = open(&rar, "").unwrap().entries.iter().find(|e| !e.is_dir).cloned().unwrap();
+        let e = sample_listing(&rar).entries.iter().find(|e| !e.is_dir).cloned().unwrap();
         let root = dir.join("show");
+        assert!(extract_into(&rar, &e, &root).is_err());
+        assert!(!root.join("docs/a.txt").exists());
+        seed_member(&root);
         let p1 = extract_into(&rar, &e, &root).unwrap();
         let p2 = extract_into(&rar, &e, &root).unwrap();
         let inside = p1.starts_with(&root);
@@ -364,14 +380,16 @@ mod tests {
     }
 
     #[test]
-    fn drag_out_extracts_files_and_folders_under_the_show_dir() {
+    fn drag_out_reuses_complete_members_under_the_show_dir() {
         let dir = std::env::temp_dir().join(format!("rexplorer-archive_view-drag-{}", std::process::id()));
         let rar = fixture(&dir);
-        let l = open(&rar, "").unwrap();
+        let l = sample_listing(&rar);
         let docs = l.rows()[0].clone();
         let file = l.entries.iter().find(|e| !e.is_dir).cloned().unwrap();
-        let paths = l.extract_for_drag(&[docs, file]);
         let root = show_dir(&rar);
+        assert!(l.extract_for_drag(std::slice::from_ref(&docs)).is_err());
+        seed_member(&root);
+        let paths = l.extract_for_drag(&[docs, file]);
         let text = paths.as_ref().ok().map(|p| (std::fs::read_to_string(p[0].join("a.txt")).ok(), std::fs::read_to_string(&p[1]).ok()));
         let _ = std::fs::remove_dir_all(&root);
         // The app removes the per-process folder at exit; the test process must too.
@@ -383,10 +401,12 @@ mod tests {
     }
 
     #[test]
-    fn browse_and_extract() {
+    fn browse_model_and_defer_real_rar_extraction_to_the_associated_application() {
         let dir = std::env::temp_dir().join(format!("rexplorer-archive_view-{}", std::process::id()));
         let rar = fixture(&dir);
-        let mut l = open(&rar, "").unwrap();
+        assert!(!archive::is_rar(&rar));
+        assert_eq!(open(&rar, "").err().unwrap().code(), windows::Win32::Foundation::E_FAIL);
+        let mut l = sample_listing(&rar);
         assert_eq!(l.title(), "t.rar");
         assert_eq!(l.rows().len(), 1);
         assert!(!l.enter("nope"));
@@ -395,19 +415,12 @@ mod tests {
         assert!(l.editing_name().ends_with("t.rar\\docs"));
         let e = l.rows()[0].clone();
         assert_eq!(e.name, "a.txt");
-        let p1 = l.extract_for_open(&e).unwrap();
-        let text = std::fs::read_to_string(&p1).unwrap();
-        let p2 = l.extract_for_open(&e).unwrap();
+        assert!(l.extract_for_open(&e).is_err());
         let all = dir.join("all");
-        let all_ok = l.extract_all_to(&all).is_ok() && all.join("docs").join("a.txt").exists();
+        assert!(l.extract_all_to(&all).is_err());
+        assert!(!all.exists());
         assert!(l.up());
         assert!(!l.up());
         let _ = std::fs::remove_dir_all(&dir);
-        if let Some(p) = p1.parent().and_then(|p| p.parent()) {
-            let _ = std::fs::remove_dir_all(p);
-        }
-        assert_eq!(text, "hello");
-        assert_eq!(p1, p2);
-        assert!(all_ok);
     }
 }

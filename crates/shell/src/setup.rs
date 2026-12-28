@@ -21,9 +21,9 @@ fn local(ru: &'static str, pl: &'static str, en: &'static str) -> &'static str {
 
 fn strings() -> [HSTRING; 4] {
     [
-        local("Панель и rexplorer для Windows 11", "Pasek dla Windows 11", "A taskbar for Windows 11"),
+        local("Панель и RustyFiles для Windows 11", "Pasek dla Windows 11", "A taskbar for Windows 11"),
         local(
-            "Включены rexplorer, поиск fd и анализ места dust. Стекло обрабатывается на этом компьютере. Windows может запросить разрешение на захват без рамки.",
+            "Включены RustyFiles, rexplorer, поиск fd и анализ места dust. Стекло обрабатывается на этом компьютере. Windows может запросить разрешение на захват без рамки.",
             "Szkło pokazuje okna pod paskiem. Obraz jest przetwarzany na tym komputerze. Windows może zapytać o zgodę na przechwytywanie bez ramki.",
             "Glass shows the windows behind the bar. Images are processed on this PC. Windows may ask for permission to capture without a border.",
         ),

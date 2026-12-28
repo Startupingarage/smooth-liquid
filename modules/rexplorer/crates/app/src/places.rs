@@ -489,6 +489,10 @@ mod tests {
     #[test]
     fn the_free_space_line_uses_the_shells_sizes() {
         let line = space_line(Space { total: 500 << 30, free: 100 << 30 });
-        assert!(line.contains("100") && line.contains("500") && line.contains("GB"), "{line}");
+        // Win32 supplies localized units, including GB and ГБ.
+        let free = byte_size(100 << 30);
+        let total = byte_size(500 << 30);
+        assert!(free.contains("100") && total.contains("500"), "{line}");
+        assert!(line.contains(&free) && line.contains(&total), "{line}");
     }
 }

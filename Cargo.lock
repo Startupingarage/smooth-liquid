@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "adler2"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -41,6 +47,15 @@ name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
+name = "miniz_oxide"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
+dependencies = [
+ "adler2",
+]
 
 [[package]]
 name = "proc-macro2"
@@ -123,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "smooth-compose"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "smooth-motion",
  "smooth-shapes",
@@ -134,7 +149,7 @@ dependencies = [
 
 [[package]]
 name = "smooth-core"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -144,11 +159,11 @@ dependencies = [
 
 [[package]]
 name = "smooth-motion"
-version = "0.5.8"
+version = "0.5.9"
 
 [[package]]
 name = "smooth-platform"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "smooth-core",
  "windows",
@@ -158,21 +173,23 @@ dependencies = [
 
 [[package]]
 name = "smooth-shapes"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "smooth-shell"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
+ "miniz_oxide",
  "rexplorer-core",
  "serde_json",
  "smooth-compose",
  "smooth-core",
  "smooth-motion",
  "smooth-platform",
+ "toml 0.9.12+spec-1.1.0",
  "windows",
  "windows-core",
  "windows-numerics",

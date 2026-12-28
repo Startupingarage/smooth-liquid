@@ -4,11 +4,12 @@
 
 ## Инструменты
 
-- Rust stable для x86_64 Windows и Cargo. При подготовке версии 0.5.8 использовался Rust 1.101.0, целевая платформа `x86_64-pc-windows-gnu`.
+- Rust stable для x86_64 Windows и Cargo. При подготовке версии 0.5.9 использовался Rust 1.101.0, целевая платформа `x86_64-pc-windows-gnu`.
 - Для MSVC нужны инструменты сборки C++ и Windows SDK с компилятором ресурсов `rc.exe`. Команды запускаются в Developer PowerShell.
 - Для GNU нужны MinGW-w64 и `windres.exe` в PATH. Если используется автономный Rust GNU без препроцессора C, передайте `-StandaloneGnu`. В таком режиме скрипт собирает [небольшой адаптер](tools/smooth-windres.rs) для полностью сформированного файла ресурсов.
-- При первой сборке Cargo загружает зависимости по двум файлам `Cargo.lock`. Скрипт [Prepare-Modules.ps1](tools/Prepare-Modules.ps1) загружает fd и dust, сверяет SHA-256 архивов и EXE. Эти файлы хранятся в `bundled` локально.
-- [Build.ps1](tools/Build.ps1) собирает [rexplorer для Liquid](modules/rexplorer/ORIGIN.md) из исходников, проверяет ресурс версии и помещает EXE в `bundled/rexplorer`. Затем Cargo встраивает файлы модуля, лицензии, обои и шейдеры в установщик. При сборке с `-Offline` нужны локальные копии fd, dust и кеш зависимостей обоих рабочих пространств.
+- При первой сборке Cargo загружает зависимости по двум файлам `Cargo.lock`. Скрипт [Prepare-Modules.ps1](tools/Prepare-Modules.ps1) загружает fd и dust, сверяет SHA-256 архивов и EXE. После проверки утилиты сжимаются в формате DEFLATE. При извлечении программа проверяет размер и хеш каждого EXE.
+- [Prepare-RustyFiles.ps1](tools/Prepare-RustyFiles.ps1) загружает [портативный выпуск RustyFiles 1.3.4](https://github.com/gelenmedya/rustyfiles/releases/tag/v1.3.4), сверяет SHA-256 архива, исполняемого файла и текст лицензии. В установщик входят сжатый `rustyfiles.exe` и лицензия. Исходный код менеджера находится [у разработчика](https://github.com/gelenmedya/rustyfiles/tree/v1.3.4).
+- [Build.ps1](tools/Build.ps1) собирает [rexplorer для Liquid](modules/rexplorer/ORIGIN.md) из исходников, проверяет ресурс версии и помещает EXE в `bundled/rexplorer`. Затем Cargo встраивает файлы модуля, лицензии, обои и шейдеры в установщик. При сборке с `-Offline` нужны локальные копии fd, dust, архив `bundled/rustyfiles/rustyfiles-win-Portable.zip` и кеш зависимостей обоих рабочих пространств.
 - Перед первым прямым вызовом Cargo выполните `.\tools\Build.ps1`. Повторите этот шаг при изменении модуля или общего графического кода.
 
 ## Выпуск
@@ -25,7 +26,7 @@
 .\tools\Build.ps1 -StandaloneGnu -Offline
 ```
 
-В папке `dist` появятся `Smooth-Liquid-Setup.exe` и `SHA256SUMS.txt`. Скрипт проверяет ресурсы Windows и вывод версии. По умолчанию скрипт убирает из двоичного файла путь к профилю сборщика и текущее время компоновки. Если заданы свои параметры в `RUSTFLAGS` или `CARGO_ENCODED_RUSTFLAGS`, скрипт оставляет их без изменений. Сборка сама по себе не запускает панель, не создает ярлыки и ничего не публикует.
+В папке `dist` появятся `Smooth-Liquid-Setup.exe` и `SHA256SUMS.txt`. Скрипт проверяет ресурсы Windows, вывод версии и лимит 64 МиБ для совместимости с обновлением предыдущих версий. По умолчанию скрипт убирает из двоичного файла путь к профилю сборщика и текущее время компоновки. Если заданы свои параметры в `RUSTFLAGS` или `CARGO_ENCODED_RUSTFLAGS`, скрипт оставляет их без изменений. Сборка сама по себе не запускает панель, не создает ярлыки и ничего не публикует.
 
 Для повторной сборки только оболочки с подготовленными модулями и компилятором ресурсов достаточно `cargo build --release --locked -p smooth-shell --bin smooth`. Установщик и приложение используют один исполняемый файл. При запуске из скачанного файла без параметров открывается выбор режима. Из папки `%LOCALAPPDATA%\Programs\Smooth Liquid` установленное приложение запускается сразу.
 
@@ -47,7 +48,7 @@
 
 ```powershell
 cargo fmt --all --check
-cargo test --manifest-path modules/rexplorer/Cargo.toml --release --locked -p rexplorer --bin rexplorer -- frame::tests:: glass::tests:: liquid::tests:: folder_options::tests:: --test-threads=1
+cargo test --manifest-path modules/rexplorer/Cargo.toml --release --locked -p rexplorer --bin rexplorer -- --test-threads=1
 cargo test --release --locked -p smooth-core -p smooth-compose -p smooth-platform -p smooth-shell -- --test-threads=1
 ```
 

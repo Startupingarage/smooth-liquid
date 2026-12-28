@@ -11,7 +11,8 @@ const SHELL: &str = r"Software\Classes\Directory\shell";
 const NAME: &str = "SmoothLiquidBrowse";
 const VERB: &str = r"Software\Classes\Directory\shell\SmoothLiquidBrowse";
 const COMMAND: &str = r"Software\Classes\Directory\shell\SmoothLiquidBrowse\command";
-const TITLE: &str = "rexplorer · Smooth Liquid";
+const TITLE: &str = "Smooth Liquid";
+const LEGACY_TITLE: &str = "rexplorer · Smooth Liquid";
 
 fn command(exe: &Path) -> String {
     format!(r#""{}" --folder "%1""#, exe.display())
@@ -68,7 +69,7 @@ pub fn disable(exe: &Path) -> bool {
             return false;
         }
     }
-    if util::reg_text(HKEY_CURRENT_USER, VERB, "").as_deref() == Some(TITLE) {
+    if matches!(util::reg_text(HKEY_CURRENT_USER, VERB, "").as_deref(), Some(TITLE | LEGACY_TITLE)) {
         util::reg_delete(HKEY_CURRENT_USER, VERB, "");
     }
     util::reg_delete(HKEY_CURRENT_USER, COMMAND, "");

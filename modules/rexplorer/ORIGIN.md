@@ -11,5 +11,6 @@ The source ZIP used for this integration has SHA-256 `29a81fbfd435fbe5786392fd13
 - [Search and disk usage](crates/app/src/liquid.rs) can use the bundled fd and dust on local drives. The manager verifies the helpers before launch, limits time and output, and keeps its native implementations as fallbacks.
 - The Liquid host manages installation, updates and optional folder handling. The module does not install an independent updater, take over desktop icons or share a session with standalone rexplorer. Its profile and application ID are separate.
 - The RAR reader and its non-free dependency are excluded. Open RAR files with an associated application. The embedded [quick panel](../../crates/rexplorer-core/ORIGIN.md) uses a separate subset of the MIT Shell helpers.
+- The 0.5.9 test suite includes a minimal right-to-left language fixture, uses localized Windows storage units and checks the RAR delegation boundary separately from the cached listing and drag behavior.
 
 Run the commands in [BUILDING.md](../../BUILDING.md) to reproduce the integration. The standalone upstream installer is not required.

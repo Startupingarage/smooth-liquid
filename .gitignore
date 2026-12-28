@@ -4,6 +4,8 @@
 *.pdb
 /out/
 /target-*/
+/bundled/*/*.deflate
+/bundled/rustyfiles/*.zip
 /dist/
 /profile/
 __pycache__/

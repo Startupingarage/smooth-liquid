@@ -53,7 +53,7 @@ pub fn title(st: &State, w: &What) -> String {
     match w {
         What::Home => tr("Home").into(),
         What::Calendar => tr("Calendar").into(),
-        What::Files => "rexplorer".into(),
+        What::Files => tr("Files").into(),
         What::Start => tr("Start").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
@@ -314,12 +314,27 @@ mod tests {
                 }
                 let popup = What::Menu(Menu::File(local.files.listing.rows[0].path.to_string_lossy().into_owned()));
                 assert!(spots(&gfx, &local, ctx, &popup).iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Visit(_)))));
+                {
+                    use smooth_core::config::GlassPreset;
+                    let presets = spots(&gfx, &local, ctx, &What::Settings(Page::Look));
+                    let cards: Vec<_> = presets.iter().filter(|s| s.detail == tr("Glass presets")).collect();
+                    assert_eq!(cards.len(), 4);
+                    assert_eq!(cards.iter().filter(|s| matches!(s.role, Role::Radio(true))).count(), 1);
+                    let mut cfg = local.cfg.clone();
+                    for (card, choice) in cards.iter().zip([GlassPreset::Economy, GlassPreset::Frosted, GlassPreset::Liquid, GlassPreset::Custom]) {
+                        assert!(card.r.w > 75. && card.r.h >= 45.);
+                        let Act::Set(set) = &card.act else { panic!("no glass preset") };
+                        set(&mut cfg);
+                        cfg.repair();
+                        assert_eq!(cfg.look.glass_preset, choice);
+                    }
+                }
                 let page = What::Settings(Page::Modules);
                 let controls = spots(&gfx, &local, ctx, &page);
                 assert!(controls.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Launch))));
                 assert_eq!(controls.iter().filter(|s| matches!(s.act, Act::Open(What::Settings(_))) && matches!(s.role, Role::Radio(_))).count(), Page::ALL.len());
                 if w == 1920. {
-                    let expand = controls.iter().find(|s| s.label == tr("rexplorer settings")).unwrap();
+                    let expand = controls.iter().find(|s| s.label == tr("File manager settings")).unwrap();
                     let Act::Set(disclose) = &expand.act else { panic!("no disclosure") };
                     disclose(&mut local.cfg);
                     let collapsed = spots(&gfx, &local, ctx, &page);
@@ -328,19 +343,34 @@ mod tests {
                     disclose(&mut local.cfg);
                     // Visit the quick-panel section and verify the actual scrolled hit targets too.
                     let middle = spots_at(&gfx, &local, ctx, &page, Some(325.));
+                    let lower = spots_at(&gfx, &local, ctx, &page, Some(660.));
                     let end = spots_at(&gfx, &local, ctx, &page, Some(f32::MAX));
-                    let controls: Vec<_> = controls.iter().chain(&middle).chain(&end).collect();
+                    let controls: Vec<_> = controls.iter().chain(&middle).chain(&lower).chain(&end).collect();
                     assert!(controls.iter().any(|s| matches!(s.act, Act::Open(What::Files))));
-                    for label in ["Search subfolders", "Folder sizes", "Window from preview", "Compact view", "Open with Win+E", "Default for local folders"] {
+                    for label in
+                        ["Space preview", "Browse archives as folders", "Search subfolders", "Folder sizes", "Window from preview", "Compact view", "Open with Win+E", "Default for local folders"]
+                    {
                         let spot = controls.iter().find(|s| s.label == tr(label)).unwrap_or_else(|| panic!("missing {label}"));
                         let Act::Set(set) = &spot.act else { panic!("no setter for {label}") };
                         set(&mut local.cfg);
                     }
                     let m = &local.cfg.modules;
+                    assert!(m.rustyfiles && !m.directlook && !m.browse_archives);
                     assert!(!m.wide && !m.fd && !m.dust && !m.rexplorer && m.win_e && m.folders);
                     let disabled = spots(&gfx, &local, ctx, &What::Files);
                     assert!(!disabled.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Usage))));
                     assert!(disabled.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Window)) && s.label == tr("File Explorer")));
+                    for (label, effect) in [("Live glass", smooth_core::config::FileGlass::Live), ("Matte", smooth_core::config::FileGlass::Matte), ("Adaptive", smooth_core::config::FileGlass::Auto)]
+                    {
+                        let spot = controls.iter().find(|s| s.label == tr(label) && s.detail == tr("Window glass")).unwrap();
+                        let Act::Set(set) = &spot.act else { panic!("no glass picker") };
+                        set(&mut local.cfg);
+                        assert_eq!(local.cfg.modules.file_glass, effect);
+                    }
+                    let alt = controls.iter().find(|s| s.label == "rexplorer").unwrap();
+                    let Act::Set(select) = &alt.act else { panic!("no manager picker") };
+                    select(&mut local.cfg);
+                    assert_eq!(local.cfg.modules.manager(), "rexplorer");
                     local.cfg.modules = Default::default();
                 }
                 for usage in [false, true] {
@@ -397,7 +427,7 @@ mod tests {
                     assert!(inner.out.body.is_none(), "scroll regions must not nest");
                     for mut s in inner.out.spots {
                         let r = s.r;
-                        assert!(r.x >= 0.0 && r.y >= 0.0 && r.w > 0.0 && r.h > 0.0 && r.bottom() <= total && r.right() <= view.w);
+                        assert!(r.x >= 0.0 && r.y >= 0.0 && r.w > 0.0 && r.h > 0.0 && r.bottom() <= total && r.right() <= view.w, "{} outside {} x {} at {:?}", s.label, view.w, total, r);
                         if matches!(s.act, Act::TrayOpen) || first_tray_icon && matches!(s.act, Act::Tray(_)) {
                             assert!(r.y >= scroll && r.bottom() <= scroll + view.h, "tray should be visible on expand");
                             first_tray_icon &= !matches!(s.act, Act::Tray(_));

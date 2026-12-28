@@ -21,6 +21,8 @@ use windows::core::PCWSTR;
 use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM};
 use windows::Win32::UI::Shell::*;
 
+mod rustyfiles;
+
 const MAX_ROWS: usize = 96;
 type Outcome<T> = Result<T, &'static str>;
 
@@ -220,7 +222,7 @@ impl App {
 
     pub fn file_action(&mut self, action: Action) {
         if matches!(action, Action::Launch) {
-            return self.rexplorer(None);
+            return self.open_files(None);
         }
         if self.panel() != Some(&What::Files) {
             return;
@@ -350,7 +352,19 @@ struct ToolImage {
     name: &'static str,
     sha: &'static str,
     data: &'static [u8],
+    unpacked_len: Option<usize>,
     license: &'static str,
+}
+
+impl ToolImage {
+    fn bytes(&self) -> Outcome<std::borrow::Cow<'static, [u8]>> {
+        let Some(len) = self.unpacked_len else { return Ok(self.data.into()) };
+        let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(self.data, len).map_err(|_| "File module missing or changed")?;
+        if raw.len() != len {
+            return Err("File module missing or changed");
+        }
+        Ok(raw.into())
+    }
 }
 
 impl Tool {
@@ -359,18 +373,24 @@ impl Tool {
             Self::Fd => ToolImage {
                 name: "fd",
                 sha: "2fe8ed92c57e0d1b3a84b66cf69ec8fac15330d0012147a64b4be521bbddfa83",
-                data: include_bytes!("../../../bundled/fd/fd.exe"),
+                data: include_bytes!("../../../bundled/fd/fd.deflate"),
+                unpacked_len: Some(4_163_584),
                 license: concat!(include_str!("../../../bundled/fd/LICENSE-MIT"), "\n", include_str!("../../../bundled/fd/LICENSE-APACHE")),
             },
             Self::Dust => ToolImage {
                 name: "dust",
                 sha: "e2e5f2be765d11245e0422a9ff9b6d7c7fb0ddf16ad28426142f1ac3f054e923",
-                data: include_bytes!("../../../bundled/dust/dust.exe"),
+                data: include_bytes!("../../../bundled/dust/dust.deflate"),
+                unpacked_len: Some(2_610_176),
                 license: include_str!("../../../bundled/dust/LICENSE"),
             },
-            Self::Manager => {
-                ToolImage { name: "rexplorer", sha: manager_digest(), data: include_bytes!("../../../bundled/rexplorer/rexplorer.exe"), license: include_str!("../../../bundled/rexplorer/LICENSE") }
-            }
+            Self::Manager => ToolImage {
+                name: "rexplorer",
+                sha: manager_digest(),
+                unpacked_len: None,
+                data: include_bytes!("../../../bundled/rexplorer/rexplorer.exe"),
+                license: include_str!("../../../bundled/rexplorer/LICENSE"),
+            },
         }
     }
 }
@@ -384,7 +404,8 @@ fn program_in(tool: Tool, root: &Path) -> Outcome<Command> {
     use smooth_core::store::write_atomic;
     static EXTRACT: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _locked = EXTRACT.lock().unwrap_or_else(|e| e.into_inner());
-    let ToolImage { name, sha, data, license } = tool.image();
+    let image = tool.image();
+    let ToolImage { name, sha, license, .. } = image;
     let err = "File module missing or changed";
     if !root.is_absolute() {
         return Err(err);
@@ -392,14 +413,15 @@ fn program_in(tool: Tool, root: &Path) -> Outcome<Command> {
     let dir = root.join(name).join(&sha[..16]);
     let path = dir.join(format!("{name}.exe"));
     if !path.try_exists().map_err(|_| err)? {
-        if util::sha256(data) != sha {
+        let data = image.bytes()?;
+        if util::sha256(&data) != sha {
             return Err(err);
         }
         write_atomic(&dir.join("LICENSE.txt"), license.as_bytes()).map_err(|_| err)?;
-        write_atomic(&path, data).map_err(|_| err)?;
+        write_atomic(&path, &data).map_err(|_| err)?;
     }
     let meta = fs::symlink_metadata(&path).map_err(|_| err)?;
-    if !meta.is_file() || meta.len() != data.len() as u64 || util::sha256(&fs::read(&path).map_err(|_| err)?) != sha {
+    if !meta.is_file() || meta.len() != image.unpacked_len.unwrap_or(image.data.len()) as u64 || util::sha256(&fs::read(&path).map_err(|_| err)?) != sha {
         return Err(err);
     }
     let mut cmd = Command::new(path);
@@ -427,6 +449,8 @@ pub fn verify_modules() -> Outcome<()> {
     }
     // Require the embedded Liquid build and run both helpers through that
     // executable as well. A stock file manager must never be shipped by mistake.
+    let files_root = util::data_dir().join("modules/rustyfiles");
+    rustyfiles::install(&files_root)?;
     let mut manager = program(Tool::Manager)?;
     let home = manager_root();
     prepare_in(&home, "owned").map_err(|_| err)?;
@@ -514,6 +538,7 @@ fn manager_root() -> PathBuf {
 }
 
 struct Profile {
+    primary: Option<rustyfiles::Options>,
     theme: String,
     options: String,
     fd: bool,
@@ -547,6 +572,20 @@ impl Profile {
     }
 }
 impl App {
+    pub fn prime_file_glass(&self) {
+        use smooth_core::config::{FileGlass, Glass};
+        let cfg = &self.st.cfg;
+        if cfg.modules.rustyfiles
+            && cfg.modules.file_glass == FileGlass::Auto
+            && self.st.look.transparency
+            && cfg.look.glass == Glass::Widgets
+            && cfg.look.request_borderless
+            && std::env::var_os("SMOOTH_NO_GPU").is_none()
+            && rustyfiles::has_headroom(self.gfx.dedicated_video_memory())
+        {
+            rustyfiles::Options::prime();
+        }
+    }
     fn manager_profile(&self) -> Profile {
         use smooth_core::config::Glass;
         let look = &self.st.cfg.look;
@@ -554,7 +593,8 @@ impl App {
         let mica = self.st.look.transparency && look.glass != Glass::Solid;
         let live = mica && look.glass == Glass::Widgets && look.request_borderless;
         let options = format!("tint={}\nedge={}\nlive={}\nfd={}\ndust={}\nhidden={}\nnewest={}\n", look.tint, look.edge_lens, live, tools.fd, tools.dust, tools.show_hidden, tools.newest);
-        Profile { theme: manager_theme(self.st.pal, mica, &look.font), options, fd: tools.fd, dust: tools.dust }
+        let primary = tools.rustyfiles.then(|| rustyfiles::Options::from_app(self, mica, live));
+        Profile { primary, theme: manager_theme(self.st.pal, mica, &look.font), options, fd: tools.fd, dust: tools.dust }
     }
 
     pub fn sync_file_theme(&self) {
@@ -566,7 +606,7 @@ impl App {
         }
     }
 
-    pub fn rexplorer(&mut self, folder: Option<PathBuf>) {
+    pub fn open_files(&mut self, folder: Option<PathBuf>) {
         self.launch_window(folder.map_or(Manager::Home, |p| Manager::Folder(Place::Folder(p))), true);
     }
 
@@ -576,7 +616,18 @@ impl App {
         self.close(false);
         self.expect();
         util::thread("liquid-window", move || {
-            let result = if let Some(profile) = profile { profile.write(true).and_then(|_| open_manager(&target)) } else { system_window(&target) };
+            let result = if let Some(mut profile) = profile {
+                if profile.primary.as_mut().is_some_and(|p| p.open(&target).is_ok()) {
+                    return;
+                }
+                let fallback = profile.write(true).and_then(|_| open_manager(&target));
+                if fallback.is_ok() && profile.primary.is_some() {
+                    link.send(Msg::FileWindowFallback);
+                }
+                fallback
+            } else {
+                system_window(&target)
+            };
             if result.is_err() {
                 if liquid && matches!(target, Manager::Folder(_)) {
                     let _ = system_window(&target);
@@ -795,9 +846,10 @@ mod tests {
     fn embedded_tools_match_pinned_releases() {
         for t in [Tool::Fd, Tool::Dust, Tool::Manager] {
             let image = t.image();
-            assert!(image.data.starts_with(b"MZ"));
+            let data = image.bytes().unwrap();
+            assert!(data.starts_with(b"MZ"));
             assert!(image.license.len() >= 1000);
-            assert_eq!(util::sha256(image.data), image.sha);
+            assert_eq!(util::sha256(&data), image.sha);
         }
         assert!(program_in(Tool::Fd, Path::new("unknown")).is_err());
     }

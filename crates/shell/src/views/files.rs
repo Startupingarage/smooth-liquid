@@ -54,7 +54,7 @@ fn sidebar(ui: &mut Ui, mut a: Rect) {
     let mut logo = a.cut_top(39.).inset(5., 0.);
     mark(ui.p, &c, logo.cut_left(32.).center(28., 28.));
     logo.cut_left(8.);
-    ui.text("rexplorer", logo, 19., 600, c.text);
+    ui.text(tr("Files"), logo, 19., 600, c.text);
     a.cut_top(23.);
     let label = a.cut_top(26.).inset(10., 0.);
     ui.text(tr("Quick access"), label, 12., 500, c.dim);
@@ -82,7 +82,7 @@ fn sidebar(ui: &mut Ui, mut a: Rect) {
 }
 
 fn window_button(ui: &mut Ui, area: Rect, small: bool) {
-    let label = if ui.st.cfg.modules.rexplorer { tr("Open in window") } else { tr("File Explorer") };
+    let label = if ui.st.cfg.modules.rexplorer { ui.st.cfg.modules.manager() } else { tr("File Explorer") };
     if small {
         icon(ui, area, g::WINDOW, label, action(Action::Window));
     } else {
@@ -115,7 +115,7 @@ fn header(ui: &mut Ui, a: &mut Rect, expanded: bool) {
         window_button(ui, head.cut_right(if small { 36. } else { 142. }), small);
         mark(ui.p, &c, head.cut_left(32.).center(26., 26.));
         head.cut_left(7.);
-        ui.text("rexplorer", head, 20., 600, c.text);
+        ui.text(tr("Files"), head, 20., 600, c.text);
         if a.h < 214. && ui.st.files.selected.is_some() {
             a.cut_top(8.);
             a.cut_top(32.)

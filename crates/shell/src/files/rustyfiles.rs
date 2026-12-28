@@ -1,0 +1,418 @@
+// Smooth Liquid. Added by Startupingarage on 2026-12-28. See CHANGES.md.
+//! File window from the upstream x64 portable release. Only the manager is
+//! bundled. DirectLook runs the same executable with --directlook.
+mod load;
+use super::{Manager, Outcome};
+use smooth_core::config::FileGlass;
+use smooth_core::store::write_atomic;
+use smooth_platform::util;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+
+const PACKED: &[u8] = include_bytes!("../../../../bundled/rustyfiles/rustyfiles.deflate");
+const LICENSE: &[u8] = include_bytes!("../../../../bundled/rustyfiles/LICENSE.txt");
+const SHA: &str = "d9245089d7bd792e18105644f33e765b4066933cc46bef78004b845292a06cd4";
+const SIZE: usize = 98_704_384;
+const BAD_FILE: &str = "File module missing or changed";
+const BAD_PROFILE: &str = "Cannot open the file manager";
+static PREPARE: Mutex<()> = Mutex::new(());
+
+pub(super) struct Options {
+    pub dark: bool,
+    pub accent: String,
+    pub language: &'static str,
+    pub file_glass: FileGlass,
+    pub material: &'static str,
+    pub tint: f32,
+    pub lens: bool,
+    pub hidden: bool,
+    pub preview: bool,
+    pub archives: bool,
+}
+
+// Prefer the compositor's matte material on shared-memory and small
+// adapters even at idle. This is a conservative default, not a GPU rating.
+// The Live setting bypasses this heuristic but never the capture policy.
+pub(super) fn has_headroom(dedicated_bytes: Option<usize>) -> bool {
+    use smooth_core::config::GlassPreset;
+    GlassPreset::recommended(dedicated_bytes) == GlassPreset::Liquid
+}
+
+impl Options {
+    pub fn from_app(app: &crate::app::App, transparent: bool, live: bool) -> Self {
+        use smooth_core::i18n;
+        let cfg = &app.st.cfg;
+        Self {
+            dark: app.st.pal.dark,
+            accent: app.st.pal.accent.hex(),
+            language: if i18n::russian() {
+                "ru-RU"
+            } else if i18n::polish() {
+                "pl-PL"
+            } else {
+                "en"
+            },
+            file_glass: cfg.modules.file_glass,
+            material: if !transparent {
+                "solid"
+            } else if live && std::env::var_os("SMOOTH_NO_GPU").is_none() && (cfg.modules.file_glass != FileGlass::Auto || has_headroom(app.gfx.dedicated_video_memory())) {
+                "glass"
+            } else {
+                "acrylic"
+            },
+            tint: cfg.look.tint,
+            lens: cfg.look.edge_lens,
+            hidden: cfg.modules.show_hidden,
+            preview: cfg.modules.directlook,
+            archives: cfg.modules.browse_archives,
+        }
+    }
+
+    // A cold PDH provider can take hundreds of milliseconds. Start it once
+    // asynchronously after the bar is ready, never at the expense of a click.
+    pub(super) fn prime() {
+        drop(load::begin());
+    }
+
+    // A module preference cannot re-enable capture if Liquid has turned it off.
+    fn adjust_glass(&mut self, busy: Option<bool>) {
+        if self.material == "glass" && (self.file_glass == FileGlass::Matte || self.file_glass == FileGlass::Auto && busy != Some(false)) {
+            self.material = "acrylic";
+        }
+    }
+
+    fn apply(&self, table: &mut toml::Table) {
+        use toml::Value;
+        // Liquid owns the desktop, global shortcuts and update channel. Set
+        // background_offered explicitly, or the upstream migration opts back in.
+        for key in [
+            "dock_enabled",
+            "dock_own_start",
+            "dock_own_control_centre",
+            "dock_own_calendar",
+            "dock_own_notifications",
+            "dock_win_search",
+            "dock_hypertask",
+            "dock_minimize_flight",
+            "shell_desktop_cover",
+            "shell_win_key",
+            "shell_own_switcher",
+            "shell_tray_host",
+            "shell_hide_taskbar",
+            "shell_taskbar_fully_hidden",
+            "shell_volume_keys",
+            "shell_clip_panel",
+            "cursor_blur",
+            "seasonal_desktop_snow",
+            "desktop_live_wallpaper",
+            "catch_explorer_windows",
+            "hypertask_key",
+            "hypersnip_snip",
+            "usb_stop_hotkey",
+            "quick_search",
+            "emoji_panel",
+            "run_in_background",
+            "background_notice_due",
+            "auto_update",
+            "addons_auto_update",
+            "name_index",
+            "index_hard_drives",
+            "state_api",
+            "show_whats_new",
+            "ferry_enabled",
+            "hyperdrive_enabled",
+            "space_quicklook",
+            "space_seer",
+            "show_system_files",
+            "this_pc_opens_home",
+        ] {
+            table.insert(key.into(), Value::Boolean(false));
+        }
+        for key in ["background_offered", "flight_offered", "adaptive_offered", "quick_setup_closed", "live_wallpaper_offered", "hide_tray_icon", "hg_flat_maximized", "hg_freeze_behind"] {
+            table.insert(key.into(), Value::Boolean(true));
+        }
+        for (key, enabled) in [("browse_archives", self.archives), ("directlook_enabled", self.preview), ("show_hidden", self.hidden)] {
+            table.insert(key.into(), Value::Boolean(enabled));
+        }
+        for (key, value) in [("theme", if self.dark { "dark" } else { "light" }), ("backdrop", self.material), ("language", self.language), ("accent_color", self.accent.as_str())] {
+            table.insert(key.into(), Value::String(value.to_owned()));
+        }
+        // Hybrid Auto may move the entire file window to WARP after just
+        // three slow frames during a game. Keep live glass on the adapter.
+        // Leave an explicit renderer preference and other materials alone.
+        if self.material != "solid" {
+            table.entry("renderer").or_insert_with(|| Value::String("gpu".into()));
+        }
+        table.entry("accent_active_tab").or_insert_with(|| Value::Boolean(true));
+        table.entry("hg_frost").or_insert_with(|| Value::Integer(62));
+        // Liquid uses a 0.30..0.95 tint slider. Keep the low end translucent
+        // and a little headroom at the high end to retain the glass edge.
+        let tint = (self.tint - 0.30).clamp(0.0, 0.65);
+        for (key, value) in [("hg_tint", 56 + (tint * 56.).round() as i64), ("hg_surface", 54 + (tint * 48.).round() as i64), ("hg_refraction", if self.lens { 37 } else { 0 })] {
+            table.insert(key.into(), Value::Integer(value));
+        }
+    }
+
+    fn prepare(&self, root: &Path) -> Outcome<()> {
+        edit(&root.join("directlook.toml"), |t| {
+            t.insert("look_system_wide".into(), false.into());
+            t.insert("look_tray_icon".into(), false.into());
+        })?;
+        edit(&root.join("settings.toml"), |t| {
+            if t.is_empty() {
+                t.insert("show_extensions".into(), true.into());
+                t.insert("restore_session".into(), false.into());
+                // Keep navigation inside each pane instead of escaping into a new tab.
+                t.insert("open_folders_in_new_tab".into(), false.into());
+            }
+            self.apply(t)
+        })
+    }
+
+    pub fn open(&mut self, target: &Manager) -> Outcome<()> {
+        let root = util::data_dir().join("modules/rustyfiles");
+        let _guard = PREPARE.lock().unwrap_or_else(|e| e.into_inner());
+        let load = (self.file_glass == FileGlass::Auto && self.material == "glass").then(load::begin);
+        let exe = install(&root)?;
+        // A missing counter or slow provider must never block folder navigation.
+        self.adjust_glass(load.and_then(|rx| rx.recv_timeout(std::time::Duration::from_millis(95)).ok()));
+        let profile = root.join("profile");
+        self.prepare(&profile)?;
+        let mut cmd = launch(&exe, &profile, target)?;
+        let mut child = cmd.spawn().map_err(|_| BAD_FILE)?;
+        drop(_guard);
+        // Forwarding to an existing manager exits successfully. A loader error
+        // on a cold launch should leave the folder accessible in the fallback.
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            match child.try_wait() {
+                Ok(Some(status)) => return status.success().then_some(()).ok_or(BAD_FILE),
+                Ok(None) => (),
+                Err(_) => break,
+            }
+        }
+        Ok(())
+    }
+}
+
+// Merge the fields Liquid owns. Preserve bookmarks, tabs, key bindings and
+// other native preferences. Never overwrite an unreadable or damaged profile.
+fn edit(path: &Path, update: impl FnOnce(&mut toml::Table)) -> Outcome<()> {
+    let source = match fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return Err(BAD_PROFILE),
+    };
+    let mut t = source.parse::<toml::Table>().map_err(|_| BAD_PROFILE)?;
+    let before = t.clone();
+    update(&mut t);
+    if t != before {
+        let contents = toml::to_string(&t).map_err(|_| BAD_PROFILE)?;
+        write_atomic(path, contents.as_bytes()).map_err(|_| BAD_PROFILE)?;
+    }
+    Ok(())
+}
+
+pub(super) fn install(root: &Path) -> Outcome<PathBuf> {
+    if !root.is_absolute() {
+        return Err(BAD_FILE);
+    }
+    let dir = root.join(&SHA[..16]);
+    let exe = dir.join("rustyfiles.exe");
+    if !exe.try_exists().map_err(|_| BAD_FILE)? {
+        let bytes = miniz_oxide::inflate::decompress_to_vec_with_limit(PACKED, SIZE).map_err(|_| BAD_FILE)?;
+        if bytes.len() != SIZE || util::sha256(&bytes) != SHA {
+            return Err(BAD_FILE);
+        }
+        write_atomic(&dir.join("LICENSE.txt"), LICENSE).map_err(|_| BAD_FILE)?;
+        write_atomic(&exe, &bytes).map_err(|_| BAD_FILE)?;
+    }
+    let meta = fs::symlink_metadata(&exe).map_err(|_| BAD_FILE)?;
+    if !meta.is_file() || meta.len() != SIZE as u64 || util::sha256(&fs::read(&exe).map_err(|_| BAD_FILE)?) != SHA {
+        return Err(BAD_FILE);
+    }
+    Ok(exe)
+}
+
+fn launch(exe: &Path, profile: &Path, target: &Manager) -> Outcome<Command> {
+    use std::os::windows::ffi::OsStrExt;
+    let key = profile.as_os_str().encode_wide().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+    let hash = util::sha256(&key);
+    let name = format!("Liquid-{}-{}", &SHA[..8], hash.get(..16).ok_or(BAD_PROFILE)?);
+    let mut cmd = Command::new(exe);
+    cmd.current_dir(exe.parent().ok_or(BAD_FILE)?)
+        .env("RUSTYFILES_CONFIG_DIR", profile)
+        .env("RUSTYFILES_INSTANCE", &name)
+        .env("RUSTYFILES_LOOK_INSTANCE", &name)
+        .env("RUSTYFILES_NO_DOCK", "1")
+        .env("RUSTYFILES_NO_INDEX", "1")
+        .env_remove("RUSTYFILES_MULTI_INSTANCE")
+        .env_remove("RUSTYFILES_STATE_API")
+        .env_remove("RUSTYFILES_AFTER_EXIT")
+        .env_remove("RUSTYFILES_FAKE_UPDATE");
+    match target {
+        Manager::Home => {}
+        Manager::Computer => {
+            cmd.arg("shell:MyComputerFolder");
+        }
+        Manager::Select(p) if p.is_absolute() => {
+            cmd.arg("--select").arg(p);
+        }
+        Manager::Select(_) => return Err(BAD_PROFILE),
+        Manager::Folder(place) => {
+            let path = place.path()?;
+            if !path.is_absolute() {
+                return Err(BAD_PROFILE);
+            }
+            cmd.arg(path);
+        }
+    }
+    Ok(cmd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::files::Place;
+
+    fn sample() -> Options {
+        Options { dark: true, accent: "#4ade80".into(), language: "ru-RU", file_glass: FileGlass::Auto, material: "glass", tint: 0.32, lens: true, hidden: false, preview: true, archives: true }
+    }
+
+    #[test]
+    fn auto_prefers_matte_on_shared_small_or_unreported_gpus() {
+        for memory in [None, Some(0), Some(128 << 20), Some(2usize << 30)] {
+            assert!(!has_headroom(memory));
+        }
+        assert!(has_headroom(Some(4usize << 30)));
+        let mut options = sample();
+        options.adjust_glass(None);
+        assert_eq!(options.material, "acrylic");
+        let mut live = sample();
+        live.file_glass = FileGlass::Live;
+        live.adjust_glass(None);
+        assert_eq!(live.material, "glass");
+    }
+
+    #[test]
+    fn file_glass_respects_global_capture_and_explicit_choice() {
+        for (choice, busy, expected) in [(FileGlass::Auto, true, "acrylic"), (FileGlass::Auto, false, "glass"), (FileGlass::Live, true, "glass"), (FileGlass::Matte, false, "acrylic")] {
+            let mut options = sample();
+            options.file_glass = choice;
+            options.adjust_glass(Some(busy));
+            assert_eq!(options.material, expected);
+            for off in ["solid", "acrylic"] {
+                options.material = off;
+                options.adjust_glass(Some(false));
+                assert_eq!(options.material, off);
+            }
+        }
+    }
+
+    #[test]
+    fn managed_profile_keeps_tabs_and_native_preferences() {
+        let mut table: toml::Table = r#"
+dock_enabled = true
+run_in_background = true
+auto_update = true
+name_index = true
+session_tabs = ["A","B"]
+[layout]
+sort = "size"
+"#
+        .parse()
+        .unwrap();
+        sample().apply(&mut table);
+        let mut data = toml::to_string(&table).unwrap().parse::<toml::Table>().unwrap();
+        for key in ["dock_enabled", "auto_update", "catch_explorer_windows", "shell_desktop_cover", "shell_hide_taskbar", "run_in_background", "name_index", "show_hidden", "state_api"] {
+            assert_eq!(data[key].as_bool(), Some(false), "{key}");
+        }
+        for key in ["background_offered", "browse_archives", "directlook_enabled", "hg_freeze_behind"] {
+            assert_eq!(data[key].as_bool(), Some(true), "{key}");
+        }
+        assert_eq!(data["accent_active_tab"].as_bool(), Some(true));
+        assert_eq!(data["hg_refraction"].as_integer(), Some(37));
+        assert_eq!(data["hg_frost"].as_integer(), Some(62));
+        assert_eq!(data["layout"]["sort"].as_str(), Some("size"));
+        assert_eq!(data["session_tabs"].as_array().unwrap().len(), 2);
+        assert_eq!(data["backdrop"].as_str(), Some("glass"));
+        let mut options = sample();
+        options.material = "solid";
+        options.lens = false;
+        options.archives = false;
+        options.preview = false;
+        options.apply(&mut data);
+        assert_eq!(data["backdrop"].as_str(), Some("solid"));
+        assert_eq!(data["hg_refraction"].as_integer(), Some(0));
+        assert_eq!(data["directlook_enabled"].as_bool(), Some(false));
+        assert_eq!(data["browse_archives"].as_bool(), Some(false));
+    }
+
+    #[test]
+    fn glass_avoids_hybrid_fallback_without_overriding_explicit_choices() {
+        let mut options = sample();
+        options.material = "solid";
+        let mut profile = toml::Table::new();
+        options.apply(&mut profile);
+        assert!(!profile.contains_key("renderer"));
+        options.material = "acrylic";
+        options.apply(&mut profile);
+        assert_eq!(profile["renderer"].as_str(), Some("gpu"));
+        options.material = "glass";
+        let mut old: toml::Table = "backdrop = 'glass'\nadaptive_offered = true".parse().unwrap();
+        options.apply(&mut old);
+        assert_eq!(old["renderer"].as_str(), Some("gpu"));
+        for preference in ["cpu", "gpu", "auto"] {
+            old.insert("renderer".into(), preference.into());
+            options.apply(&mut old);
+            assert_eq!(old["renderer"].as_str(), Some(preference));
+        }
+    }
+
+    #[test]
+    fn folders_and_selections_remain_single_arguments_on_a_private_channel() {
+        let exe = Path::new(r"C:\Liquid\rustyfiles.exe");
+        let profile = Path::new(r"C:\Liquid\profile");
+        let path = Path::new(r"E:\A & B\Новая папка [4]");
+        let folder = Manager::Folder(Place::Folder(path.to_owned()));
+        let cmd = launch(exe, profile, &folder).unwrap();
+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), [path.as_os_str()]);
+        let env = |c: &Command, k: &str| c.get_envs().find(|(key, _)| *key == k).and_then(|(_, v)| v).map(|s| s.to_owned());
+        assert_eq!(env(&cmd, "RUSTYFILES_CONFIG_DIR").unwrap(), profile.as_os_str());
+        assert_eq!(env(&cmd, "RUSTYFILES_NO_DOCK").unwrap(), "1");
+        assert_eq!(env(&cmd, "RUSTYFILES_NO_INDEX").unwrap(), "1");
+        let select = launch(exe, Path::new(r"C:\Other"), &Manager::Select(path.to_owned())).unwrap();
+        assert_ne!(env(&cmd, "RUSTYFILES_INSTANCE"), env(&select, "RUSTYFILES_INSTANCE"));
+        assert_eq!(select.get_args().collect::<Vec<_>>(), [std::ffi::OsStr::new("--select"), path.as_os_str()]);
+        assert!(launch(exe, profile, &Manager::Select("--dock".into())).is_err());
+        assert!(launch(exe, profile, &Manager::Folder(Place::Folder("--shell".into()))).is_err());
+        assert_eq!(launch(exe, profile, &Manager::Computer).unwrap().get_args().next().unwrap(), "shell:MyComputerFolder");
+    }
+    #[test]
+    #[ignore = "requires an isolated fixture"]
+    fn packaged_rustyfiles_profile_and_tamper_checks() {
+        let home = PathBuf::from(std::env::var_os("SMOOTH_LIQUID_HOME").unwrap());
+        assert!(std::env::var_os("SMOOTH_TEST").is_some() && home.is_absolute() && home.read_dir().unwrap().next().is_none());
+        let root = home.join("modules/rustyfiles");
+        let profile = root.join("profile");
+        let settings = profile.join("settings.toml");
+        let window = install(&root).unwrap();
+        assert_eq!(install(&root).unwrap(), window);
+        assert!(window.parent().unwrap().join("LICENSE.txt").is_file());
+        assert!(!window.parent().unwrap().join("Update.exe").exists());
+        sample().prepare(&profile).unwrap();
+        let data = fs::read_to_string(&settings).unwrap();
+        let t: toml::Table = data.parse().unwrap();
+        assert_eq!(t["open_folders_in_new_tab"].as_bool(), Some(false));
+        let look = fs::read_to_string(profile.join("directlook.toml")).unwrap().parse::<toml::Table>().unwrap();
+        assert!(!look["look_system_wide"].as_bool().unwrap());
+        fs::write(&settings, "[broken").unwrap();
+        assert!(sample().prepare(&profile).is_err());
+        assert_eq!(fs::read_to_string(&settings).unwrap(), "[broken");
+        fs::write(&window, b"changed").unwrap();
+        assert!(install(&root).is_err());
+        assert_eq!(fs::read(&window).unwrap(), b"changed");
+    }
+}

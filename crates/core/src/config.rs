@@ -17,6 +17,60 @@ macro_rules! choice {
 }
 
 choice!(Edge { Bottom, Top });
+choice!(FileGlass { Auto, Live, Matte });
+choice!(GlassPreset { Custom, Economy, Frosted, Liquid });
+
+/// The fields a material can change. Theme, accent, motion and capture
+/// consent are independent. Keep the last manual mix across restarts.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct GlassMix {
+    glass: Glass,
+    edge_lens: bool,
+    tint: f32,
+    file_glass: FileGlass,
+}
+
+impl GlassPreset {
+    pub fn recommended(dedicated_bytes: Option<usize>) -> Self {
+        // Conservative default for shared-memory adapters, not a GPU rating.
+        if dedicated_bytes.is_some_and(|bytes| bytes > (2usize << 30)) {
+            Self::Liquid
+        } else {
+            Self::Frosted
+        }
+    }
+
+    fn mix(self) -> Option<GlassMix> {
+        Some(match self {
+            Self::Economy => GlassMix { glass: Glass::Solid, edge_lens: false, tint: 0.90, file_glass: FileGlass::Matte },
+            Self::Frosted => GlassMix { glass: Glass::Live, edge_lens: false, tint: 0.56, file_glass: FileGlass::Matte },
+            Self::Liquid => GlassMix { glass: Glass::Widgets, edge_lens: true, tint: 0.32, file_glass: FileGlass::Auto },
+            Self::Custom => return None,
+        })
+    }
+}
+
+impl Config {
+    fn glass_mix(&self) -> GlassMix {
+        GlassMix { glass: self.look.glass, edge_lens: self.look.edge_lens, tint: self.look.tint, file_glass: self.modules.file_glass }
+    }
+
+    pub fn set_glass_preset(&mut self, preset: GlassPreset) {
+        if self.look.glass_preset == preset {
+            return;
+        }
+        let current = self.glass_mix();
+        if self.look.glass_preset == GlassPreset::Custom {
+            self.look.custom_glass = Some(current);
+        }
+        let mix = preset.mix().or(self.look.custom_glass).unwrap_or(current);
+        self.look.glass_preset = preset;
+        self.look.glass = mix.glass;
+        self.look.edge_lens = mix.edge_lens;
+        self.look.tint = mix.tint;
+        self.modules.file_glass = mix.file_glass;
+    }
+}
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -159,6 +213,8 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
+    pub glass_preset: GlassPreset,
+    custom_glass: Option<GlassMix>,
     /// Use the Smooth lens on the perimeter of live widgets.
     pub edge_lens: bool,
     /// Ask Windows for permission to omit its window-capture indicator.
@@ -328,6 +384,8 @@ impl Default for General {
 impl Default for Look {
     fn default() -> Self {
         Self {
+            glass_preset: GlassPreset::Custom,
+            custom_glass: None,
             theme: Theme::Dark,
             glass: Glass::Widgets,
             edge_lens: true,
@@ -349,7 +407,12 @@ pub struct Modules {
     pub wide: bool,
     pub fd: bool,
     pub dust: bool,
+    // The historical flag selects the full module from the quick drawer.
     pub rexplorer: bool,
+    pub rustyfiles: bool,
+    pub directlook: bool,
+    pub browse_archives: bool,
+    pub file_glass: FileGlass,
     pub collapsed: bool,
     pub win_e: bool,
     pub folders: bool,
@@ -357,9 +420,33 @@ pub struct Modules {
     pub newest: bool,
 }
 
+impl Modules {
+    pub fn manager(&self) -> &'static str {
+        if self.rustyfiles {
+            "RustyFiles"
+        } else {
+            "rexplorer"
+        }
+    }
+}
+
 impl Default for Modules {
     fn default() -> Self {
-        Self { wide: true, fd: true, dust: true, rexplorer: true, collapsed: false, win_e: false, folders: false, show_hidden: false, newest: false }
+        Self {
+            wide: true,
+            fd: true,
+            dust: true,
+            rexplorer: true,
+            rustyfiles: true,
+            directlook: true,
+            browse_archives: true,
+            file_glass: FileGlass::Auto,
+            collapsed: false,
+            win_e: false,
+            folders: false,
+            show_hidden: false,
+            newest: false,
+        }
     }
 }
 
@@ -468,6 +555,9 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
         };
+        if t.get("look").is_some_and(|l| l.get("glass_preset").is_none()) && Some(c.glass_mix()) == GlassPreset::Liquid.mix() {
+            c.look.glass_preset = GlassPreset::Liquid;
+        }
         c.repair();
         c
     }
@@ -481,6 +571,12 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.32 };
+        if self.look.custom_glass.is_some_and(|mix| !(0.3..=0.95).contains(&mix.tint)) {
+            self.look.custom_glass = None;
+        }
+        if self.look.glass_preset.mix().is_some_and(|mix| mix != self.glass_mix()) {
+            self.look.glass_preset = GlassPreset::Custom;
+        }
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -492,6 +588,7 @@ impl Config {
     // Liquid layout regardless of the path or the display used to install it.
     fn first_run() -> Self {
         let mut c = Self::default();
+        c.look.glass_preset = GlassPreset::Liquid;
         c.look.accent = "#4ade80".into();
         c.bar.hide_in_apps = true;
         c.bar.hide_in_browser = true;
@@ -514,6 +611,44 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn glass_presets_restore_manual_values_without_changing_permissions() {
+        let mut cfg = Config::first_run();
+        assert_eq!(cfg.look.glass_preset, GlassPreset::Liquid);
+        cfg.look.request_borderless = false;
+        cfg.look.tint = 0.71;
+        cfg.modules.file_glass = FileGlass::Live;
+        cfg.repair();
+        assert_eq!(cfg.look.glass_preset, GlassPreset::Custom);
+        let manual = cfg.glass_mix();
+        for p in [GlassPreset::Economy, GlassPreset::Frosted, GlassPreset::Liquid] {
+            cfg.set_glass_preset(p);
+            cfg = Config::parse(&toml::to_string(&cfg).unwrap());
+            assert_eq!(cfg.look.glass_preset, p);
+            assert_eq!(Some(cfg.glass_mix()), p.mix());
+            assert!(!cfg.look.request_borderless);
+        }
+        cfg.set_glass_preset(GlassPreset::Custom);
+        assert_eq!(cfg.glass_mix(), manual);
+        cfg.set_glass_preset(GlassPreset::Frosted);
+        cfg.modules.file_glass = FileGlass::Auto;
+        cfg.repair();
+        assert_eq!(cfg.look.glass_preset, GlassPreset::Custom);
+    }
+
+    #[test]
+    fn glass_presets_handle_legacy_profiles_and_invalid_manual_tint() {
+        let mut cfg = Config::parse("[look]\nglass = 'widgets'\nedge_lens = true\ntint = 0.32");
+        assert_eq!(cfg.look.glass_preset, GlassPreset::Liquid);
+        cfg.look.custom_glass = Some(GlassMix { tint: f32::NAN, ..cfg.glass_mix() });
+        cfg.repair();
+        cfg.set_glass_preset(GlassPreset::Custom);
+        assert_eq!(cfg.look.tint, 0.32);
+        assert_eq!(GlassPreset::recommended(None), GlassPreset::Frosted);
+        assert_eq!(GlassPreset::recommended(Some(2 << 30)), GlassPreset::Frosted);
+        assert_eq!(GlassPreset::recommended(Some(4usize << 30)), GlassPreset::Liquid);
+    }
+
     use super::*;
     #[test]
     fn maximised_apps_do_not_change_the_browser_preference() {
@@ -590,6 +725,9 @@ mod tests {
         assert!(c.look.request_borderless);
         c.look.edge_lens = false;
         c.look.request_borderless = false;
+        c.repair(); // The same normalization App::set runs after a manual edit.
+        assert_eq!(c.look.glass_preset, GlassPreset::Custom);
+        assert!(!c.look.edge_lens && !c.look.request_borderless);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
@@ -656,6 +794,11 @@ fn file_module_defaults_are_backward_compatible_and_independent() {
     let old = Config::parse("[bar]\nfiles_button = false");
     assert!(!old.bar.files_button);
     assert_eq!(old.modules, Modules::default());
+    assert!(old.modules.rustyfiles && old.modules.directlook && old.modules.browse_archives);
+    assert_eq!(old.modules.file_glass, FileGlass::Auto);
+    assert_eq!(Config::parse("[modules]\nfile_glass = 'matte'").modules.file_glass, FileGlass::Matte);
+    let fallback = Config::parse("[modules]\nrustyfiles = false\ndirectlook = false\nbrowse_archives = false").modules;
+    assert!(!fallback.directlook && !fallback.browse_archives && fallback.manager() == "rexplorer");
     assert!(!old.modules.win_e && !old.modules.folders && !old.modules.show_hidden && !old.modules.newest && !old.modules.collapsed);
     let enabled = Config::parse("[modules]\nwin_e = true\nshow_hidden = true\nnewest = true").modules;
     assert!(enabled.win_e && enabled.show_hidden && enabled.newest && enabled.fd && enabled.dust);

@@ -250,6 +250,9 @@ impl App {
         let host = win::host()?;
         let (link, rx) = Link::new(host);
         let gfx = Gfx::new()?;
+        if !run.hands_off && matches!(file("config.toml").try_exists(), Ok(false)) {
+            cfg.set_glass_preset(smooth_core::config::GlassPreset::recommended(gfx.dedicated_video_memory()));
+        }
         gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
@@ -354,6 +357,9 @@ impl App {
             a.at(t, now);
         }
         a.arrived();
+        if !run.hands_off && !a.game {
+            a.prime_file_glass();
+        }
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
         }
@@ -819,7 +825,7 @@ impl App {
             }
             Ev::Folder(path) => {
                 if self.protected && self.st.cfg.modules.folders && !self.game {
-                    self.rexplorer(Some(path));
+                    self.open_files(Some(path));
                 }
             }
             Ev::Call(Call::Quit) => self.quit(),
@@ -936,6 +942,7 @@ impl App {
         let st = &mut self.st;
         match m {
             Msg::FilePanel(reply) => self.file_reply(reply),
+            Msg::FileWindowFallback => self.say(tr("Files"), tr("RustyFiles unavailable. Opened rexplorer.")),
             Msg::FileWindowFailed => self.say(tr("Files"), tr("Cannot open the file manager")),
             Msg::Key(k) => self.key(k),
             Msg::Players(players) => {
@@ -1362,7 +1369,7 @@ impl App {
             self.st.cfg.modules.folders = !on;
             self.unsaved.config = true;
             self.after(Tick::Save, 400);
-            self.say("rexplorer", tr("Could not change the default file manager"));
+            self.say(tr("Files"), tr("Could not change the default file manager"));
         }
         win::accept_folders((self.st.cfg.modules.folders && !self.game && self.protected).then_some(self.host));
     }
@@ -2640,40 +2647,51 @@ fn win_panels_over_fullscreen() -> Result<()> {
     // separate action in Module settings. Only close this test's own window.
     a.st.cfg.modules.win_e = true;
     a.game = false;
-    a.key(keys::Key::Files);
-    a.settle();
-    assert!(a.panel().is_none());
-    {
-        use windows::core::{w, PCWSTR};
-        use windows::Win32::Foundation::{LPARAM, WPARAM};
-        use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetDlgItem, IsWindow, PostMessageW, WM_CLOSE};
-        let owned = util::data_dir().join("modules/rexplorer").to_string_lossy().to_lowercase();
-        let start = Instant::now();
-        let manager = loop {
-            let mut last = None;
-            let mut found = None;
-            while let Ok(h) = unsafe { FindWindowExW(None, last, w!("RexplorerMain"), PCWSTR::null()) } {
-                last = Some(h);
-                let path = util::process_path(smooth_platform::wins::pid(h)).unwrap_or_default().to_lowercase();
-                if std::path::Path::new(&path).starts_with(&owned) && path.ends_with("rexplorer.exe") && [102, 110, 109].iter().all(|n| unsafe { GetDlgItem(Some(h), *n).is_ok() }) {
-                    found = Some(h);
-                    break;
+    for primary in [true, false] {
+        a.st.cfg.modules.rustyfiles = primary;
+        a.key(keys::Key::Files);
+        a.settle();
+        assert!(a.panel().is_none());
+        {
+            use windows::core::{w, PCWSTR};
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetDlgItem, IsWindow, PostMessageW, WM_CLOSE};
+            let (folder, class, name) = if primary { ("modules/rustyfiles", w!("GPUI::Window"), "rustyfiles.exe") } else { ("modules/rexplorer", w!("RexplorerMain"), "rexplorer.exe") };
+            let owned = util::data_dir().join(folder).to_string_lossy().to_lowercase();
+            let start = Instant::now();
+            let manager = loop {
+                let mut last = None;
+                let mut found = None;
+                while let Ok(h) = unsafe { FindWindowExW(None, last, class, PCWSTR::null()) } {
+                    last = Some(h);
+                    let path = util::process_path(smooth_platform::wins::pid(h)).unwrap_or_default().to_lowercase();
+                    if std::path::Path::new(&path).starts_with(&owned)
+                        && path.ends_with(name)
+                        && if primary {
+                            unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(h).as_bool() }
+                        } else {
+                            [102, 110, 109].iter().all(|n| unsafe { GetDlgItem(Some(h), *n).is_ok() })
+                        }
+                    {
+                        found = Some(h);
+                        break;
+                    }
                 }
+                if let Some(h) = found {
+                    break h;
+                }
+                assert!(start.elapsed() < Duration::from_secs(10), "missing Liquid file manager, tabs, search or sidebar");
+                std::thread::sleep(Duration::from_millis(50));
+            };
+            eprintln!("Win+E opened the embedded {name}");
+            unsafe {
+                PostMessageW(Some(manager), WM_CLOSE, WPARAM(0), LPARAM(0))?;
             }
-            if let Some(h) = found {
-                break h;
+            let start = Instant::now();
+            while unsafe { IsWindow(Some(manager)).as_bool() } {
+                assert!(start.elapsed() < Duration::from_secs(6), "manager did not close");
+                std::thread::sleep(Duration::from_millis(50));
             }
-            assert!(start.elapsed() < Duration::from_secs(10), "missing Liquid file manager, tabs, search or sidebar");
-            std::thread::sleep(Duration::from_millis(50));
-        };
-        eprintln!("Win+E opened the embedded rexplorer with tabs, search and sidebar");
-        unsafe {
-            PostMessageW(Some(manager), WM_CLOSE, WPARAM(0), LPARAM(0))?;
-        }
-        let start = Instant::now();
-        while unsafe { IsWindow(Some(manager)).as_bool() } {
-            assert!(start.elapsed() < Duration::from_secs(6), "manager did not close");
-            std::thread::sleep(Duration::from_millis(50));
         }
     }
     a.leave();

@@ -51,6 +51,16 @@ impl Gfx {
     pub(crate) fn gpu(&self) -> ID3D11Device {
         self.d3d.borrow().clone()
     }
+    /// Dedicated VRAM on the compositor's current adapter. Shared system
+    /// memory is not a dedicated graphics budget. No new device is created.
+    pub fn dedicated_video_memory(&self) -> Option<usize> {
+        unsafe {
+            let device = self.d3d.borrow().cast::<IDXGIDevice>().ok()?;
+            let adapter = device.GetAdapter().ok()?;
+            Some(adapter.GetDesc().ok()?.DedicatedVideoMemory)
+        }
+    }
+
     /// The calling thread needs a dispatcher queue.
     pub fn new() -> Result<Rc<Gfx>> {
         unsafe {
