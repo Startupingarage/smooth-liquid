@@ -1,3 +1,4 @@
+// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
 // Smooth Liquid. Added by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Offline feature tour. Only the test target links this renderer. All data
 //! comes from demo(), supplied backgrounds and the isolated manager fixture.
@@ -13,7 +14,7 @@ const H: u32 = 1080;
 const CTX: Ctx = Ctx { apps: 8, monitor: 1, w: 1440., h: 960. };
 const MINT: Color = rgb(0x66f5ae);
 const PAPER: Color = rgb(0xf8fcff);
-const DURATION: u32 = 27;
+const DURATION: u32 = 33;
 
 fn unit(t: f32) -> f32 {
     t.clamp(0., 1.)
@@ -209,7 +210,7 @@ fn hero(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32, end: bool) -> Vec<u8> {
             views::welcome::mark(&ui, rect(left, y + 24., 101., 101.));
         }
         ui.text(title, rect(left + 139., y, 1050., 142.), 104., 650, PAPER.alpha(show));
-        let subtitle = if end && t < 2.58 { "Открытый код   ·   Windows 11 x64" } else { "Панель для Windows 11" };
+        let subtitle = if end && t < 2.58 { "Открытый код   ·   Windows 11 x64" } else { concat!("Windows 11   ·   Версия ", env!("CARGO_PKG_VERSION")) };
         let fade = if end && t < 2.58 {
             1. - appear(t - 2.31)
         } else if end {
@@ -230,93 +231,161 @@ fn hero(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32, end: bool) -> Vec<u8> {
     })
 }
 
-// Client-area captures from the packaged manager running on a separate
-// Win32 desktop with dummy files. Replay palette fills through its real lens
-// so the moving background never involves a screen or a personal profile.
+// Real windows from the bundled RustyFiles, captured in acrylic mode with
+// fixture folders. Keep the desktop and any live HyperGlass input out of Git.
 fn manager_frames() -> Vec<Rc<Bitmap>> {
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/tour");
-    ["1", "q1", "q2", "q3", "q4", "q5", "q6", "search", "clear", "map"]
+    ["single", "dual", "selected", "preview"]
         .map(|state| {
-            let p = os::image::load(source.join(format!("rx-{state}.png")).to_str().unwrap(), W).unwrap();
-            assert_eq!((p.w, p.h), (1634, 769));
-            Bitmap::new(p.w, p.h, p.bgra)
+            let p = os::image::load(source.join(format!("rf-{state}.png")).to_str().unwrap(), W).unwrap();
+            let preview = state == "preview";
+            assert_eq!((p.w, p.h), if preview { (1220, 690) } else { (1670, 818) });
+            // Exclude the invisible Win32 resize border.
+            let (w, h) = if preview { (1198, 674) } else { (1648, 805) };
+            let mut pixels = Vec::with_capacity(w * h * 4);
+            for row in p.bgra.chunks_exact(4 * p.w as usize).skip(if preview { 3 } else { 2 }).take(h) {
+                pixels.extend_from_slice(&row[44..44 + w * 4]);
+            }
+            Bitmap::new(w as u32, h as u32, pixels)
         })
         .into()
 }
-fn folder(g: &Gfx, s: &mut State, wall: &Bitmap, captures: &[Rc<Bitmap>], t: f32) -> Vec<u8> {
-    let backdrop = background(g, wall, 0.12, 1.18 - 0.155 * travel(t / 7.), false);
-    let usage = t >= 4.21;
-    let step = if usage {
-        9
-    } else if t >= 3.58 {
-        8
-    } else if t >= 1.94 {
-        7
-    } else {
-        (((t - 1.10) * 9.).floor() as i32).clamp(0, 6) as usize
-    };
-    let data = &captures[step];
-    let shape = Shape { rect: rect(143., 224., data.w as f32, data.h as f32), radius: 16.5 };
-    let lens = smooth_compose::live::preview(g, &backdrop, &[(shape, false)], 1.5, s.cfg.look.tint, true).unwrap().remove(0);
-    assert_eq!((data.w, data.h), (lens.w, lens.h));
-    let mut result = data.bgra.clone();
-    for (dst, src) in result.chunks_exact_mut(4).zip(lens.bgra.chunks_exact(4)) {
-        let c = smooth_compose::live::Material::native_pixel(u32::from_le_bytes((&*dst).try_into().unwrap()), u32::from_le_bytes(src.try_into().unwrap()), 0x141916, 0x1f2421);
-        dst.copy_from_slice(&c.to_le_bytes());
+
+fn window(p: &Painter, art: &Bitmap, area: Rect, radius: f32, a: f32) {
+    for i in 1..=15 {
+        let d = i as f32;
+        p.fill(area.inset(-d, -d).offset(0., d), radius + d, Color::BLACK.alpha(0.017 * a));
     }
-    let photo = Bitmap::new(data.w, data.h, result);
+    p.image(art, area, radius, a);
+    p.stroke(area, radius, 1.3, PAPER.alpha(0.34 * a));
+}
+
+fn keycap(ui: &Ui<'_, '_>, key: &str, r: Rect, a: f32, down: f32) {
+    let r = r.center(r.w * (1. - 0.045 * down), r.h * (1. - 0.045 * down));
+    ui.p.fill(r, 18., PAPER.mix(MINT, down).alpha(a * (0.13 + 0.83 * down)));
+    ui.p.stroke(r, 18., 1.5, PAPER.alpha(0.4 * a));
+    ui.center(key, r, 34., 630, PAPER.mix(rgb(0x062923), down).alpha(a));
+}
+
+fn folder(g: &Gfx, s: &mut State, wall: &Bitmap, captures: &[Rc<Bitmap>], t: f32) -> Vec<u8> {
+    let backdrop = background(g, wall, 0.18, 1.15 - 0.135 * travel(t / 7.5), false);
+    let open = appear(t);
+    let split = 1.55;
+    let select = 3.78;
+    let reveal = 4.65;
+    let step = if t < split {
+        0
+    } else if t < select {
+        1
+    } else {
+        2
+    };
+    let art = &captures[step];
+    let zoom = 0.95 + 0.05 * open + 0.036 * travel((t - 1.65) / 2.) - 0.036 * travel((t - 4.25) / 0.7);
+    let area = rect(124., 204. + 28. * (1. - open), 1648., 805.).center(art.w as f32 * zoom, art.h as f32 * zoom);
     paint(g, &backdrop, |p| {
-        let k = appear(t);
-        let ui = Ui::new(p, s, CTX);
-        let header = if usage { "Размеры папок" } else { "Поиск по подпапкам" };
-        let tool = if usage { "dust" } else { "fd" };
-        let a = k * if usage { appear(t - 4.21) } else { 1. - appear(t - 3.94) };
-        ui.text("rexplorer", rect(144., 77., 460., 100.), 70., 650, MINT.alpha(k));
-        ui.right(header, rect(635., 82. + (1. - a) * 14., 973., 100.), 46., 540, PAPER.alpha(a));
-        ui.p.fill(rect(1640., 97., 134., 68.), 34., MINT.alpha(0.94 * a));
-        ui.center(tool, rect(1640., 96., 134., 68.), 36., 650, rgb(0x062923).alpha(a));
-        let zoom = 0.93 + 0.07 * k + 0.045 * travel((t - 0.72) / 1.0) - 0.045 * travel((t - 3.05) / 0.70) + 0.04 * travel((t - 4.3) / 2.4);
-        let x = 143. + 817. * (1. - zoom);
-        let y = 224. + data.h as f32 * 0.5 * (1. - zoom) + 32. * (1. - k);
-        let area = rect(x, y, data.w as f32 * zoom, data.h as f32 * zoom);
-        let radius = shape.radius * zoom;
-        for i in 1..=15 {
-            let d = i as f32;
-            p.fill(area.inset(-d, -d).offset(0., d), radius + d, Color::BLACK.alpha(0.017 * k));
+        window(p, art, area, 16., open);
+        focus(p, t - select, area.x + 113. * zoom, area.y + 561. * zoom, MINT);
+        let preview = appear(t - reveal) * (1. - appear(t - 7.06));
+        if preview > 0. {
+            p.fill(area, 16., Color::BLACK.alpha(0.59 * preview));
+            let k = 0.94 + 0.06 * preview;
+            let dest = area.center(1198. * k, 674. * k).offset(0., 18. * (1. - preview));
+            window(p, &captures[3], dest, 15., preview);
         }
-        p.image(&photo, area, radius, k);
-        p.stroke(area, radius, 1.3, PAPER.alpha(0.34 * k));
-        for (x0, y0, time) in [(1220., 99., 0.78), (976., 165., 4.21)] {
-            focus(p, t - time, x + x0 * zoom, y + y0 * zoom, MINT);
+        let ui = Ui::new(p, s, CTX);
+        ui.text("RustyFiles", rect(124., 51., 480., 102.), 70., 650, MINT.alpha(open));
+        let first = t < 3.43;
+        let a = if first { open * (1. - appear(t - 3.16)) } else { appear(t - 3.43) };
+        let (label, edge, when) = if first { ("Две папки рядом", 1360., split) } else { ("Быстрый просмотр", 1535., reveal) };
+        ui.right(label, rect(610., 52. + 12. * (1. - a), edge - 610., 102.), 45., 550, PAPER.alpha(a));
+        let down = appear(t - when + 0.17) * (1. - appear(t - when - 0.19));
+        if first {
+            for (key, x, w) in [("Ctrl", 1390., 125.), ("Shift", 1527., 156.), ("D", 1695., 101.)] {
+                keycap(&ui, key, rect(x, 68., w, 75.), a, down);
+            }
+        } else {
+            keycap(&ui, "Пробел", rect(1568., 68., 228., 75.), a, down);
+        }
+    })
+}
+
+// An offline Win32 target has no compositor backdrop. For the matte sample
+// downsample the same demo wallpaper, blur it and use the panel's own tint.
+fn preset_background(g: &Gfx, paper: &Bitmap, pane: &Pane, s: &State) -> Rc<Bitmap> {
+    use smooth_core::config::Glass;
+    let r = pane.bounds;
+    let (w, h) = (r.w as u32, r.h as u32);
+    let image = match s.cfg.look.glass {
+        Glass::Solid => g.offscreen(w, h, 1., |p| p.fill(p.area(), 0., s.pal.solid)),
+        Glass::Live => {
+            let (pw, ph) = (w / 4, h / 4);
+            let bgra = g.offscreen(pw, ph, 0.25, |p| p.image(paper, rect(-r.x, -r.y, W as f32, H as f32), 0., 1.)).unwrap();
+            let mut px = Pixels { w: pw, h: ph, bgra };
+            px.blur(8);
+            let small = Bitmap::new(pw, ph, px.bgra);
+            g.offscreen(w, h, 1., |p| {
+                let area = p.area();
+                p.image(&small, area, 0., 1.);
+                p.fill_gradient(area, 0., &[(0., s.pal.tint.0), (1., s.pal.tint.1)], false);
+            })
+        }
+        _ => return surface(g, paper, std::slice::from_ref(pane), s).remove(0),
+    };
+    Bitmap::new(w, h, image.unwrap())
+}
+
+fn presets(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
+    use smooth_core::config::GlassPreset::*;
+    let choices = [
+        (0., Economy, tr("Economy"), "Сплошной фон", "без размытия"),
+        (1.55, Frosted, tr("Frosted"), "Мягкое размытие", "без преломления"),
+        (3.15, Liquid, "Liquid", "Живое стекло", "с преломлением"),
+        (4.95, Custom, tr("Custom"), "Ваши настройки", "стекла и тонировки"),
+    ];
+    let i = choices.iter().rposition(|c| t >= c.0).unwrap();
+    let (since, kind, name, first, second) = choices[i];
+    s.cfg.look.glass_preset = Custom;
+    s.cfg.look.tint = 0.72;
+    s.cfg.set_glass_preset(Economy);
+    s.cfg.set_glass_preset(kind);
+    s.pal = Palette::new(true, s.accent, s.cfg.look.tint).for_widgets();
+    let bg = background(g, wall, 0.84, 1.14 - 0.12 * unit(t / 6.5), true);
+    let pane = Pane::new(g, s, What::Settings(Page::Look), 1248., 540., 1.34);
+    let lens = preset_background(g, &bg, &pane, s);
+    let (photo, out) = pane.image(g, s, &lens, t);
+    paint(g, &bg, |p| {
+        let color = rgb(0xb3edff);
+        copy_at(p, s, 91., 313., &[("Пресеты стекла", 42., 600, color)], t);
+        copy_at(p, s, 87., 389., &[(name, 88., 650, PAPER)], t - since);
+        copy_at(p, s, 92., 544., &[(first, 42., 470, PAPER), (second, 42., 470, PAPER)], t - since);
+        composite(p, &pane, &photo, appear(t));
+        for &(time, _, label, _, _) in &choices[1..] {
+            if let Some(b) = out.spots.iter().find(|x| x.label == label && x.detail == tr("Glass presets")) {
+                focus(p, t - time, pane.bounds.x + b.r.cx() * pane.scale, pane.bounds.y + (b.r.y + 21.) * pane.scale, color);
+            }
         }
     })
 }
 
 fn settings(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
     let backdrop = background(g, wall, 0.83, 1.08 + 0.06 * unit(t / 4.), true);
-    let what = pick(s, "settings-modules").unwrap().remove(0);
-    s.cfg.modules.win_e = t >= 1.48;
-    s.cfg.modules.folders = t >= 2.9;
-    let pane = Pane::new(g, s, what, 1240., 540., 1.34);
+    s.cfg.modules.rustyfiles = true;
+    s.cfg.modules.collapsed = false;
+    s.cfg.modules.win_e = t >= 1.42;
+    let pane = Pane::new(g, s, What::Settings(Page::Modules), 1248., 540., 1.34);
     let lens = surface(g, &backdrop, std::slice::from_ref(&pane), s).remove(0);
     let (photo, out) = pane.image(g, s, &lens, t);
     paint(g, &backdrop, |p| {
-        copy_at(p, s, 102., 274., &[("rexplorer", 35., 600, MINT), ("Настройте", 75., 650, PAPER), ("под себя", 75., 650, PAPER)], t);
+        copy_at(p, s, 90., 265., &[("RustyFiles", 38., 600, MINT), ("Быстрый", 78., 650, PAPER), ("доступ", 78., 650, PAPER)], t);
         let ui = Ui::new(p, s, CTX);
         let a = appear(t - 0.36);
-        for (text, x, w) in [("Win", 102., 146.), ("E", 274., 96.)] {
-            let key = rect(x, 592., w, 88.);
-            let active = appear(t - 1.48);
-            ui.p.fill(key, 20., PAPER.mix(MINT, active).alpha(a * (0.14 + 0.8 * active)));
-            ui.p.stroke(key, 20., 2., PAPER.alpha(0.38 * a));
-            ui.center(text, key, 41., 600, PAPER.mix(rgb(0x052a1c), active).alpha(a));
+        for (text, x, w) in [("Win", 92., 146.), ("E", 254., 96.)] {
+            keycap(&ui, text, rect(x, 579., w, 88.), a, appear(t - 1.42));
         }
-        ui.text("Быстрый доступ", rect(102., 698., 535., 64.), 33., 450, PAPER.alpha(a * 0.90));
         composite(p, &pane, &photo, appear(t));
-        for (label, time) in [("Open with Win+E", 1.48), ("Default for local folders", 2.90)] {
-            if let Some(b) = out.spots.iter().find(|b| b.label == tr(label)) {
-                focus(p, t - time, pane.bounds.x + (b.r.right() - 35.) * pane.scale, pane.bounds.y + b.r.cy() * pane.scale, MINT);
-            }
+        if let Some(b) = out.spots.iter().find(|b| b.label == tr("Open with Win+E")) {
+            focus(p, t - 1.42, pane.bounds.x + (b.r.right() - 35.) * pane.scale, pane.bounds.y + b.r.cy() * pane.scale, MINT);
         }
     })
 }
@@ -397,30 +466,27 @@ fn controls(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
     })
 }
 
-fn motion(g: &Gfx, art: &[Rc<Bitmap>], cover: &Rc<Bitmap>, native: &[Rc<Bitmap>], sec: f32) -> Vec<u8> {
-    let light = (21.5..24.).contains(&sec);
-    let accent = if light {
-        rgb(0xd04368)
-    } else if (14.0..19.).contains(&sec) {
-        rgb(0xbab5ff)
-    } else if (19.0..21.5).contains(&sec) {
-        rgb(0x8ddbf4)
-    } else {
-        rgb(0x4ade80)
+// The same boundaries drive both scene selection and cross-fades.
+const CUTS: [f32; 7] = [3., 10.5, 17., 20.5, 25.5, 28., 30.];
+
+fn motion(g: &Gfx, art: &[Rc<Bitmap>], cover: &Rc<Bitmap>, native: &[Rc<Bitmap>], shot: usize, sec: f32) -> Vec<u8> {
+    let light = shot == 6;
+    let accent = match shot {
+        4 => rgb(0xbab5ff),
+        2 | 5 => rgb(0x8ddbf4),
+        6 => rgb(0xd04368),
+        _ => rgb(0x4ade80),
     };
     let mut st = scene(!light, accent, cover);
-    if sec < 3. {
-        hero(g, &mut st, &art[0], sec, false)
-    } else if sec < 10. {
-        folder(g, &mut st, &art[1], native, sec - 3.)
-    } else if sec < 14. {
-        settings(g, &mut st, &art[2], sec - 10.)
-    } else if sec < 19. {
-        memory(g, &mut st, &art[3], sec - 14.)
-    } else if sec < 24. {
-        controls(g, &mut st, &art[if light { 4 } else { 0 }], sec - 19.)
-    } else {
-        hero(g, &mut st, &art[0], sec - 24., true)
+    let elapsed = |index: usize| sec - CUTS[index - 1];
+    match shot {
+        0 => hero(g, &mut st, &art[0], sec, false),
+        1 => folder(g, &mut st, &art[1], native, elapsed(1)),
+        2 => presets(g, &mut st, &art[0], elapsed(2)),
+        3 => settings(g, &mut st, &art[2], elapsed(3)),
+        4 => memory(g, &mut st, &art[3], elapsed(4)),
+        5 | 6 => controls(g, &mut st, &art[if light { 4 } else { 0 }], elapsed(5)),
+        _ => hero(g, &mut st, &art[0], elapsed(7), true),
     }
 }
 
@@ -477,7 +543,7 @@ fn render_tour() {
                     "-c:v",
                     "libx264",
                     "-threads",
-                    "3",
+                    "2",
                     "-preset",
                     "fast",
                     "-crf",
@@ -497,13 +563,13 @@ fn render_tour() {
     let mut shot = 0;
     for frame in 0..(DURATION * fps) {
         let t = frame as f32 / fps as f32;
-        let section = [3., 10., 14., 19., 21.5, 24.].iter().filter(|&&b| b <= t).count();
+        let section = CUTS.iter().filter(|&&b| b <= t).count();
         if section != shot {
             blend = last.take();
             shot = section;
             start = t;
         }
-        let mut pixels = motion(&g, &art, &cover, &native, t);
+        let mut pixels = motion(&g, &art, &cover, &native, shot, t);
         if preview {
             os::image::save_png(&dir.join(format!("frame-{frame:02}.png")), &Pixels { w: W, h: H, bgra: pixels }).unwrap();
             continue;

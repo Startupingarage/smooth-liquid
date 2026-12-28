@@ -1,17 +1,17 @@
 # Smooth Liquid
 
-**[Скачать для Windows 11 x64](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/Smooth-Liquid-Setup.exe)**　·　[Демо 0.5.8, 27 секунд](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.8/Smooth-Liquid.mp4)　·　[Все выпуски](https://github.com/Startupingarage/smooth-liquid/releases)　·　[SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/SHA256SUMS.txt)
+**[Скачать для Windows 11 x64](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/Smooth-Liquid-Setup.exe)**　·　[Демо 0.5.9, 33 секунды](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4)　·　[Все выпуски](https://github.com/Startupingarage/smooth-liquid/releases)　·　[SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/SHA256SUMS.txt)
 
 Плавающая панель задач с настраиваемым стеклом и файловым менеджером RustyFiles. В одном установщике есть две панели для файлов, просмотр по пробелу, поиск, анализ места на диске, календарь, музыка и управление памятью.
 
-<a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.8/Smooth-Liquid.mp4">
+<a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/overview.png">
-    <img src="docs/tour.webp" width="100%" alt="Smooth Liquid. Зеленая папка открывает rexplorer. В поле поиска вводят название файла, затем кнопка «Размеры» показывает самые большие папки. В настройках включают Win+E. В виджете памяти выбирают свернутое окно и отменяют закрытие.">
+    <img src="docs/tour.webp" width="100%" alt="Smooth Liquid 0.5.9. Зеленая папка открывает RustyFiles. Ctrl+Shift+D показывает две папки рядом, пробел открывает изображение. В настройках переключают четыре пресета стекла и включают Win+E. Затем показаны управление памятью, темная и светлая темы.">
   </picture>
 </a>
 
-*В ролике показана версия 0.5.8 с rexplorer и демонстрационными данными. В версии 0.5.9 зеленая папка по умолчанию открывает RustyFiles. [Статичный обзор](docs/overview.png) · [Что изменилось в 0.5.9](CHANGES.md)*
+*В демо использованы тестовые файлы. Нажмите на анимацию, чтобы скачать ролик в Full HD при 60 кадрах в секунду. [Статичный обзор](docs/overview.png) · [Что изменилось в 0.5.9](CHANGES.md)*
 
 ## Установка
 
@@ -130,4 +130,4 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ---
 
-**English** · Smooth Liquid is an independent fork of Smooth for Windows 11 x64. [Download the installer](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/Smooth-Liquid-Setup.exe), quit any running copy of the original Smooth and choose **Install and start** or **Try without installing**. Installation is per user and does not require elevation. Right-click the clock capsule and choose **Quit** to restore the Windows taskbar. The executable is unsigned. The green folder opens RustyFiles. Press Ctrl+Shift+D for dual panes or Space to preview a file. Choose a glass preset in Appearance. The optional rexplorer and quick panel include fd and dust. [Watch the 0.5.8 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.8/Smooth-Liquid.mp4) or read the [build instructions](BUILDING.md).
+**English** · Smooth Liquid is an independent fork of Smooth for Windows 11 x64. [Download the installer](https://github.com/Startupingarage/smooth-liquid/releases/latest/download/Smooth-Liquid-Setup.exe), quit any running copy of the original Smooth and choose **Install and start** or **Try without installing**. Installation is per user and does not require elevation. Right-click the clock capsule and choose **Quit** to restore the Windows taskbar. The executable is unsigned. The green folder opens RustyFiles. Press Ctrl+Shift+D for dual panes or Space to preview a file. Choose a glass preset in Appearance. The optional rexplorer and quick panel include fd and dust. [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) or read the [build instructions](BUILDING.md).
