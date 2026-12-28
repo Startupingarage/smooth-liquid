@@ -12,7 +12,8 @@ use smooth_platform::{
     util::{self, hwnd, id},
     wins,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -46,12 +47,26 @@ struct Shared {
 struct View {
     window: HWND,
     job: Arc<Shared>,
-    desktop: desktop::Observer,
-    frame: Option<Frame>,
-    bg: u32,
-    surface: u32,
+    desktop: RefCell<desktop::Observer>,
+    frame: RefCell<Option<Rc<Frame>>>,
+    bg: Cell<u32>,
+    surface: Cell<u32>,
 }
-thread_local! { static VIEW: RefCell<Option<View>> = const { RefCell::new(None) }; }
+
+// WindowFromPoint, GDI and window queries can dispatch messages synchronously.
+// Keep the current view and frame alive, but never borrow the slot across Win32.
+thread_local! { static VIEW: RefCell<Option<Rc<View>>> = const { RefCell::new(None) }; }
+
+fn current() -> Option<Rc<View>> {
+    VIEW.with_borrow(Clone::clone)
+}
+
+fn attach(window: HWND, job: Arc<Shared>, t: &Theme) {
+    let old = VIEW.replace(Some(Rc::new(View { window, job, desktop: RefCell::default(), frame: RefCell::default(), bg: Cell::new(rgb(t.background)), surface: Cell::new(rgb(t.surface)) })));
+    if let Some(old) = old {
+        old.job.stop.store(true, Ordering::Release);
+    }
+}
 
 fn rgb(c: u32) -> u32 {
     (c & 255) << 16 | c & 0xFF00 | (c >> 16) & 255
@@ -62,14 +77,7 @@ pub fn start(window: HWND, t: &Theme) {
     let job = Arc::new(Shared::default());
     job.dark.store(t.dark, Ordering::Relaxed);
     job.paused.store(!t.mica || t.contrast.is_some(), Ordering::Relaxed);
-    VIEW.set(Some(View {
-        window,
-        job: job.clone(),
-        desktop: desktop::Observer::default(),
-        frame: None,
-        bg: rgb(t.background),
-        surface: rgb(t.surface),
-    }));
+    attach(window, job.clone(), t);
     if std::thread::Builder::new().name("rexplorer-glass".into()).spawn(move || worker(owner, &job)).is_err() {
         VIEW.set(None);
         return;
@@ -94,20 +102,24 @@ pub fn invalidate() {
     });
 }
 pub fn observe(t: &Theme) {
-    VIEW.with_borrow_mut(|slot| {
-        let Some(v) = slot else { return };
-        let pause = !t.mica || t.contrast.is_some() || unsafe { IsIconic(v.window).as_bool() };
-        v.bg = rgb(t.background);
-        v.surface = rgb(t.surface);
-        v.job.dark.store(t.dark, Ordering::Release);
-        v.job.paused.store(pause, Ordering::Release);
-        if pause {
-            v.frame = None;
-        }
-        if v.desktop.poll(!pause) {
-            v.job.invalid.store(true, Ordering::Release);
-        }
-    });
+    observe_with(t, desktop::Observer::poll);
+}
+
+fn observe_with(t: &Theme, poll: impl FnOnce(&mut desktop::Observer, bool) -> bool) {
+    let Some(v) = current() else { return };
+    // Only the observer is exclusive. A nested timer can wait until the next tick.
+    let Ok(mut desktop) = v.desktop.try_borrow_mut() else { return };
+    v.bg.set(rgb(t.background));
+    v.surface.set(rgb(t.surface));
+    v.job.dark.store(t.dark, Ordering::Release);
+    let pause = !t.mica || t.contrast.is_some() || unsafe { IsIconic(v.window).as_bool() };
+    v.job.paused.store(pause, Ordering::Release);
+    if pause {
+        v.frame.take();
+    }
+    if poll(&mut desktop, !pause) {
+        v.job.invalid.store(true, Ordering::Release);
+    }
 }
 /// Render the title and address row to one off-screen surface. The rest of
 /// the frame is a single background copy, clipped around the controls.
@@ -156,26 +168,24 @@ unsafe fn invalidate_layers(window: HWND) {
 }
 
 pub fn receive(window: HWND) {
-    let paint = VIEW.with_borrow_mut(|slot| {
-        let Some(v) = slot else { return false };
-        if v.job.paused.load(Ordering::Acquire) {
-            return false;
-        }
-        let Ok(mut pending) = v.job.next.try_lock() else { return false };
-        let Some(f) = pending.take() else { return false };
-        if let Some(old) = v.frame.as_ref()
+    let Some(v) = current() else { return };
+    if v.window != window || v.job.paused.load(Ordering::Acquire) {
+        return;
+    }
+    {
+        let Ok(mut pending) = v.job.next.try_lock() else { return };
+        let Some(f) = pending.take() else { return };
+        let mut frame = v.frame.borrow_mut();
+        if let Some(old) = frame.as_ref()
             && old.pos == f.pos
             && old.pixels == f.pixels
         {
-            return false;
+            return;
         }
-        v.frame = (!f.pixels.is_empty()).then_some(f);
-        true
-    });
-    if paint {
-        unsafe {
-            invalidate_layers(window);
-        }
+        *frame = (!f.pixels.is_empty()).then(|| Rc::new(f));
+    }
+    unsafe {
+        invalidate_layers(window);
     }
 }
 
@@ -208,11 +218,7 @@ fn below(lister: &wins::Lister, owner: isize, rect: RECT, x: i32, y: i32) -> Vec
         }
         let mut r = RECT::default();
         let h = hwnd(win.hwnd);
-        if wins::pid(h) != win.pid
-            || unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, std::ptr::from_mut(&mut r).cast(), size_of::<RECT>() as u32) }
-                .is_err()
-            || !intersects(rect, r)
-        {
+        if wins::pid(h) != win.pid || unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, std::ptr::from_mut(&mut r).cast(), size_of::<RECT>() as u32) }.is_err() || !intersects(rect, r) {
             continue;
         }
         // Never start a capture for an exclusive game or pass through it.
@@ -253,12 +259,7 @@ fn canvas(rect: RECT) -> Option<RECT> {
         if !intersects(r, rect) {
             continue;
         }
-        area = Some(area.map_or(r, |old| RECT {
-            left: r.left.min(old.left),
-            top: r.top.min(old.top),
-            right: r.right.max(old.right),
-            bottom: r.bottom.max(old.bottom),
-        }));
+        area = Some(area.map_or(r, |old| RECT { left: r.left.min(old.left), top: r.top.min(old.top), right: r.right.max(old.right), bottom: r.bottom.max(old.bottom) }));
     }
     area.filter(|a| i64::from(a.right - a.left) * i64::from(a.bottom - a.top) <= 24_000_000)
 }
@@ -374,10 +375,7 @@ fn run(owner: isize, job: &Shared) {
         }
         let Some(s) = &mut scene else { continue };
         let scale = (unsafe { GetDpiForWindow(win) } as f32 / 96.).max(1.);
-        let shape = Shape {
-            rect: smooth_shapes::rect((rect.left - area.left) as f32, (rect.top - area.top) as f32, w as _, h as _),
-            radius: 11. * scale,
-        };
+        let shape = Shape { rect: smooth_shapes::rect((rect.left - area.left) as f32, (rect.top - area.top) as f32, w as _, h as _), radius: 11. * scale };
         if settings.live && (s.next_list <= now || rect != prev) {
             s.sources = below(&list, owner, rect, area.left, area.top);
             s.next_list = now + Duration::from_millis(340);
@@ -408,34 +406,23 @@ fn run(owner: isize, job: &Shared) {
 
 fn info(w: i32, h: i32) -> BITMAPINFO {
     BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: w,
-            biHeight: -h,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
+        bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
         ..Default::default()
     }
 }
 fn paper(hwnd: HWND, draw: impl FnOnce(&View, &Frame, i32, i32)) {
     let Some(rect) = client_rect(hwnd) else { return };
-    VIEW.with_borrow(|slot| {
-        let Some(v) = slot else { return };
-        let Some(frame) = v.frame.as_ref() else { return };
-        if v.job.paused.load(Ordering::Relaxed) || frame.w == 0 {
-            return;
-        }
-        // Anchor the entire last complete frame to the window during a move. A late capture
-        // must never slide the old lens edge into the client or leave unpainted bands.
-        let Some(now) = client_rect(v.window) else { return };
-        draw(v, frame, rect.left - now.left, rect.top - now.top)
-    });
+    let Some(v) = current() else { return };
+    let Some(frame) = v.frame.borrow().clone() else { return };
+    if v.job.paused.load(Ordering::Relaxed) || frame.w == 0 {
+        return;
+    }
+    // Anchor the entire last complete frame to the window during a move.
+    let Some(now) = client_rect(v.window) else { return };
+    draw(&v, &frame, rect.left - now.left, rect.top - now.top)
 }
 pub fn active() -> bool {
-    VIEW.with_borrow(|slot| slot.as_ref().is_some_and(|v| v.frame.is_some()))
+    current().is_some_and(|v| v.frame.borrow().is_some())
 }
 
 pub fn backdrop(window: HWND, dc: HDC) -> bool {
@@ -445,21 +432,7 @@ pub fn backdrop(window: HWND, dc: HDC) -> bool {
         let mut r = RECT::default();
         unsafe {
             if GetClientRect(window, &mut r).is_ok() {
-                let n = StretchDIBits(
-                    dc,
-                    0,
-                    0,
-                    r.right,
-                    r.bottom,
-                    0,
-                    0,
-                    w,
-                    h,
-                    Some(frame.pixels.as_ptr().cast()),
-                    &info(w, h),
-                    DIB_RGB_COLORS,
-                    SRCCOPY,
-                );
+                let n = StretchDIBits(dc, 0, 0, r.right, r.bottom, 0, 0, w, h, Some(frame.pixels.as_ptr().cast()), &info(w, h), DIB_RGB_COLORS, SRCCOPY);
                 ok = n != 0 && n != -1;
             }
         }
@@ -495,7 +468,7 @@ impl Buffer {
         paper(hwnd, |v, frame, x, y| {
             let w = self.w as usize;
             let surface = std::slice::from_raw_parts_mut(self.bits, w * self.h as usize);
-            composite(surface, w, frame, x, y, v.bg, v.surface);
+            composite(surface, w, frame, x, y, v.bg.get(), v.surface.get());
         });
     }
 }
@@ -521,7 +494,7 @@ fn composite(dst: &mut [u32], width: usize, f: &Frame, x: i32, y: i32, bg: u32, 
 // The virtual list owns its own buffering and calls us on CDDS_POSTPAINT.
 // Read from that control's DC only, then touch its invalidated clip.
 pub unsafe fn list(hwnd: HWND, dc: HDC) {
-    if !VIEW.with_borrow(|slot| slot.as_ref().is_some_and(|v| v.frame.is_some())) {
+    if !active() {
         return;
     }
     let mut r = RECT::default();
@@ -548,6 +521,39 @@ pub unsafe fn list(hwnd: HWND, dc: HDC) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn folder_hit_test_during_desktop_poll_can_read_the_glass_frame() {
+        let job = Arc::new(Shared::default());
+        let window = HWND::default();
+        attach(window, job.clone(), &Theme::dark());
+        current().unwrap().frame.replace(Some(Rc::new(Frame { pos: RECT::default(), w: 1, pixels: vec![0] })));
+        observe_with(&Theme::dark(), |_, enabled| {
+            assert!(enabled);
+            // WindowFromPoint can synchronously re-enter the file list's subclass.
+            unsafe { crate::theme::card_message(window, WM_NCHITTEST, 0) };
+            assert!(active());
+            observe_with(&Theme::dark(), |_, _| panic!("recursive desktop poll"));
+            true
+        });
+        assert!(job.invalid.load(Ordering::Acquire));
+        VIEW.take();
+    }
+
+    #[test]
+    fn closing_and_reopening_during_poll_leaves_the_new_job_untouched() {
+        let old = Arc::new(Shared::default());
+        let next = Arc::new(Shared::default());
+        attach(HWND::default(), old.clone(), &Theme::dark());
+        observe_with(&Theme::dark(), |_, _| {
+            attach(HWND::default(), next.clone(), &Theme::light());
+            assert!(!active());
+            true
+        });
+        assert!(old.stop.load(Ordering::Acquire));
+        assert!(!next.invalid.load(Ordering::Acquire));
+        assert!(Arc::ptr_eq(&VIEW.take().unwrap().job, &next));
+    }
+
     #[test]
     fn native_text_icons_and_selection_stay_opaque_while_fill_follows_the_frame() {
         let f = Frame { pos: RECT::default(), w: 4, pixels: vec![0xff3f4852, 0xff445566, 0xffaabbcc, 0xff444444] };
