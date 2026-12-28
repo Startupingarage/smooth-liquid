@@ -1,18 +1,16 @@
-diff --git a/crates/rf-app/src/hover_tip.rs b/crates/rf-app/src/hover_tip.rs
-index 7feb8a9..f44eb46 100644
---- a/crates/rf-app/src/hover_tip.rs
-+++ b/crates/rf-app/src/hover_tip.rs
-@@ -642,6 +642,10 @@ impl HoverTipView {
-     /// Shown: the glass goes on when the window it belongs to shows glass, and comes off when that window no longer does.
-     fn on_shown(&mut self, hwnd: isize, dark: bool, liquid: bool, cx: &mut Context<Self>) {
-         if liquid && self.glass.is_none() {
-+            // The window-sized rim folds the background over the metadata on small cards.
-+            if crate::liquid_style::managed() && crate::settings::glass_available() {
-+                rf_win::glass::set_tooltip_rim(hwnd);
-+            }
-             self.glass = Some(PopupGlass::start(hwnd, dark));
-             self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.glass.as_mut()));
-         } else if !liquid && self.glass.is_some() {
+diff --git a/crates/rf-app/src/glass_watch.rs b/crates/rf-app/src/glass_watch.rs
+index 993a022..bcdf39e 100644
+--- a/crates/rf-app/src/glass_watch.rs
++++ b/crates/rf-app/src/glass_watch.rs
+@@ -239,6 +239,8 @@ impl PopupGlass {
+         }
+         let attached = match shaped {
+             Some(opts) => rf_win::glass::attach_with(hwnd, opts),
++            // Small popups share one flat, frosted surface, including every submenu.
++            None if !round && crate::liquid_style::managed() => rf_win::glass::attach_matte_popup(hwnd, dark),
+             None => rf_win::glass::attach(hwnd, dark),
+         };
+         if attached {
 diff --git a/crates/rf-app/src/lib.rs b/crates/rf-app/src/lib.rs
 index 2288e40..81982da 100644
 --- a/crates/rf-app/src/lib.rs
@@ -55,8 +53,56 @@ index 684b3cf..2a4f54f 100644
              cx.set_global(settings);
              if changed {
                  crate::settings::apply_window_theme(cx);
+diff --git a/crates/rf-glass/src/engine.rs b/crates/rf-glass/src/engine.rs
+index 4a7c99e..2b0ed45 100644
+--- a/crates/rf-glass/src/engine.rs
++++ b/crates/rf-glass/src/engine.rs
+@@ -1177,7 +1177,7 @@ impl Engine {
+             self.dwm.remove(hwnd);
+         }
+         match c {
+-            Cmd::Attach { hwnd, opts } => {
++            Cmd::Attach { hwnd, opts, initial_effects } => {
+                 // the foreground window is watched by an event from the first glass on (see `watch.rs`)
+                 watch::start();
+                 self.cover_due = true;
+@@ -1194,6 +1194,10 @@ impl Engine {
+                 }
+                 let w = self.wins.entry(hwnd).or_insert_with(|| Win::new(hwnd, opts));
+                 w.set_options(opts);
++                if let Some(effects) = initial_effects {
++                    w.effects = effects;
++                    w.dirty = true;
++                }
+             }
+             Cmd::SetOptions { hwnd, opts } => {
+                 if let Some(w) = self.wins.get_mut(&hwnd)
+@@ -2866,12 +2870,22 @@ mod tests {
+         assert!(!e.wins.get_mut(&1).unwrap().set_frozen(false), "thawed and still thawed: nothing");
+     }
+
++    #[test]
++    fn matte_popup_is_flat_from_attach_and_does_not_change_other_windows() {
++        let mut e = idle_engine(CaptureMode::Session);
++        let opts = GlassOptions::window(true);
++        e.command(Cmd::Attach { hwnd: 1, opts, initial_effects: Some(super::super::GlassEffects::matte_popup()) });
++        e.command(Cmd::Attach { hwnd: 2, opts, initial_effects: None });
++        assert_eq!(e.wins[&1].effects.rim_edges, [0.0; 4]);
++        assert_eq!(e.wins[&2].effects, super::super::GlassEffects::default());
++    }
++
+     /// Windows that are hidden lose the frozen mark with the rest of what they knew about being seen; a window freezes only when the
+     /// app marked it, and only once it has a picture.
+     #[test]
+     fn only_a_marked_window_with_a_picture_is_to_freeze() {
+         let mut e = idle_engine(CaptureMode::Session);
+-        e.command(Cmd::Attach { hwnd: 1, opts: GlassOptions::window(true) });
++        e.command(Cmd::Attach { hwnd: 1, opts: GlassOptions::window(true), initial_effects: None });
+         assert!(!e.wins[&1].freezable, "no window freezes unless the app says so (a dock island, a menu)");
+         e.command(Cmd::Freezable { hwnd: 1, on: true });
+         assert!(e.wins[&1].freezable);
 diff --git a/crates/rf-glass/src/glass.hlsl b/crates/rf-glass/src/glass.hlsl
-index a395f26..aa4be23 100644
+index a395f26..3e101e2 100644
 --- a/crates/rf-glass/src/glass.hlsl
 +++ b/crates/rf-glass/src/glass.hlsl
 @@ -244,6 +244,21 @@ float3 ApplyGradeTint(float3 c, float sat, float lum, float con, float4 tint)
@@ -89,11 +135,12 @@ index a395f26..aa4be23 100644
 
          // light: a highlight line just inside the edge, strongest on the side the light comes from, a soft glow behind it, and a faint
          // dark line further in on the opposite side
-@@ -500,6 +516,7 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
+@@ -500,6 +516,8 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
                  tint = lerp(tint, acTint, ac);
              }
              c = ApplyGradeTint(c, sat, lum, con, tint);
-+        c = LiquidTone(c, D, 0.0);
++        // A matte popup has no bevel. Keep the same contrast treatment up to its edge.
++        c = LiquidTone(c, any(uRimEdge) ? D : 6.0, 0.0);
              if (ac > 0.0)
              {
                  // Subtle monochrome Acrylic micro-noise (+/- 1.0%, Interleaved Gradient Noise)
@@ -155,22 +202,54 @@ index dc4d467..758b16d 100644
 
  /// Pass 3: the glass into `rtv`, which is `geo.w` x `geo.h`.
 diff --git a/crates/rf-glass/src/lib.rs b/crates/rf-glass/src/lib.rs
-index 97fbca8..45eb775 100644
+index 97fbca8..d8788ac 100644
 --- a/crates/rf-glass/src/lib.rs
 +++ b/crates/rf-glass/src/lib.rs
-@@ -474,6 +474,12 @@ pub fn set_rim_cap(hwnd: isize, cap: Option<f32>) {
-     }
+@@ -244,6 +244,10 @@ impl Default for GlassEffects {
  }
 
-+/// Keep the refracting edge inside a tooltip's padding, even at high DPI.
-+/// Set before attachment so the first frame uses the same rim as subsequent frames.
-+pub fn set_tooltip_rim(hwnd: isize) {
-+    set_rim_cap(hwnd, Some(4.0));
+ impl GlassEffects {
++    fn matte_popup() -> Self {
++        Self { rim_edges: [0.0; 4], ..Self::default() }
++    }
++
+     pub fn sanitized(self) -> Self {
+         let rim_edges = self.rim_edges.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 });
+         let clip_rect = self.clip_rect.filter(|c| c.iter().all(|v| v.is_finite())).map(|c| [c[0].max(0.0), c[1].max(0.0), c[2].max(0.0), c[3].max(0.0)]);
+@@ -351,7 +355,7 @@ pub struct LensSpec {
+ }
+
+ pub(crate) enum Cmd {
+-    Attach { hwnd: isize, opts: GlassOptions },
++    Attach { hwnd: isize, opts: GlassOptions, initial_effects: Option<GlassEffects> },
+     SetOptions { hwnd: isize, opts: GlassOptions },
+     SetEffects { hwnd: isize, effects: GlassEffects },
+     SetDark { hwnd: isize, dark: bool },
+@@ -704,6 +708,15 @@ pub fn attach(hwnd: isize, dark: bool) -> bool {
+ /// [`attach`] with the options of [`GlassOptions`]: a window of its own shape (the dock's islands) gives its corner radius and has
+ /// the glass cut its corners. Attaching a window that already has glass changes its options like [`set_options`] does.
+ pub fn attach_with(hwnd: isize, opts: GlassOptions) -> bool {
++    attach_inner(hwnd, opts, None)
 +}
 +
- /// Engine side: the cap this window asked for.
- pub(crate) fn rim_cap(hwnd: isize) -> Option<f32> {
-     RIM_CAPS.lock().unwrap_or_else(|p| p.into_inner()).get(&hwnd).copied()
++/// Attach the frosted surface in one command so a popup never presents a refracting first frame.
++pub fn attach_matte_popup(hwnd: isize, dark: bool) -> bool {
++    attach_inner(hwnd, GlassOptions::window(dark), Some(GlassEffects::matte_popup()))
++}
++
++fn attach_inner(hwnd: isize, opts: GlassOptions, initial_effects: Option<GlassEffects>) -> bool {
+     let opts = opts.sanitized();
+     let fail_now = |why: String| {
+         log::warn!("glass: window {hwnd:#x} cannot be attached: {why}");
+@@ -734,7 +747,7 @@ pub fn attach_with(hwnd: isize, opts: GlassOptions) -> bool {
+     states().insert(hwnd, GlassState::Starting);
+     // the other processes of ours find this window by the mark and leave it out of their pictures when it is above one of theirs
+     crossproc::mark(hwnd, true);
+-    if !send(Cmd::Attach { hwnd, opts }) {
++    if !send(Cmd::Attach { hwnd, opts, initial_effects }) {
+         crossproc::mark(hwnd, false);
+         if affinity {
+             let _ = set_affinity(hwnd, false);
 diff --git a/crates/rf-glass/src/look_tests.rs b/crates/rf-glass/src/look_tests.rs
 index b25053c..e7b6b1b 100644
 --- a/crates/rf-glass/src/look_tests.rs
@@ -184,26 +263,23 @@ index b25053c..e7b6b1b 100644
          bezel: 0.421,
          max_bezel: 44.0,
 diff --git a/crates/rf-glass/src/tests.rs b/crates/rf-glass/src/tests.rs
-index d7b6937..1c80c53 100644
+index d7b6937..13e19bd 100644
 --- a/crates/rf-glass/src/tests.rs
 +++ b/crates/rf-glass/src/tests.rs
-@@ -82,6 +82,124 @@ pub(super) fn drivers() -> [bool; 2] {
+@@ -82,6 +82,125 @@ pub(super) fn drivers() -> [bool; 2] {
      [false, true] // hardware (or WARP if there is none), then WARP forced
  }
 
 +#[test]
-+fn liquid_item_tip_keeps_stripes_straight_inside_the_padding() {
++fn liquid_matte_popups_keep_stripes_straight_to_the_edge() {
 +    if !can_draw() {
 +        return;
 +    }
-+    // A folder tip over a bright horizontal band. The full window's wide rim used to
-+    // fold the band into both right corners, well past the card's 10 x 8 DIP padding.
-+    let hwnd = -0x51_710;
-+    super::set_tooltip_rim(hwnd);
-+    let cap = super::rim_cap(hwnd);
-+    super::set_rim_cap(hwnd, None);
++    // A straight band must stay blurred and show through to the last pixel of
++    // either side, even with window refraction turned all the way up.
++    let effects = GlassEffects::matte_popup();
 +    for warp in drivers() {
-+        for scale in [1.0, 1.25, 2.0] {
++        for scale in [1.0, 1.25, 1.5, 2.0] {
 +            let dp = |n: f32| (n * scale).round() as u32;
 +            let (w, h, pad) = (dp(350.0), dp(134.0), dp(64.0));
 +            let (sw, sh) = (w + 2 * pad, h + 2 * pad);
@@ -212,12 +288,12 @@ index d7b6937..1c80c53 100644
 +            for dark in [true, false] {
 +                for refraction in [37.0, 100.0] {
 +                    let params = LookParams { tint: 57.0, frost: 62.0, refraction, saturation: 62.0 };
-+                    let look = Look { liquid: true, ..Look::regular(dark, &params) }.sized(h as f32 / scale).rim_capped(cap);
-+                    let frame = with_renderer(warp, |r| unsafe { gpu::render_on(r, &pixels, sw, sh, &geo, &look) }).unwrap();
++                    let look = Look { liquid: true, ..Look::regular(dark, &params) }.sized(h as f32 / scale);
++                    let frame = render_effects_frame(&pixels, sw, sh, &geo, &look, effects, warp).unwrap();
 +                    let mut delta = 0;
 +                    for y in dp(8.0)..h - dp(8.0) {
 +                        let mid = px(&frame, w, w / 2, y);
-+                        for d in dp(10.0)..dp(48.0) {
++                        for d in 0..dp(48.0) {
 +                            for x in [d, w - 1 - d] {
 +                                let side = px(&frame, w, x, y);
 +                                for i in 0..3 {
@@ -226,9 +302,13 @@ index d7b6937..1c80c53 100644
 +                            }
 +                        }
 +                    }
-+                    eprintln!("Liquid tip warp={warp} dpi={scale} dark={dark} refraction={refraction} delta={delta}");
-+                    assert!(delta <= 2, "a straight stripe curled into the tip content by {delta} levels");
-+                    assert_ne!(px(&frame, w, w / 2, dp(12.0)), px(&frame, w, w / 2, h / 2), "the backdrop must still show through");
++                    eprintln!("Liquid matte warp={warp} dpi={scale} dark={dark} refraction={refraction} delta={delta}");
++                    assert!(delta <= 2, "a straight stripe curled into a popup by {delta} levels");
++                    let low = px(&frame, w, w / 2, dp(12.0));
++                    let high = px(&frame, w, w / 2, h / 2);
++                    let edge = px(&frame, w, w / 2, h / 4);
++                    assert_ne!(low, high, "the backdrop must still show through");
++                    assert!(edge != low && edge != high, "the band must be frosted");
 +                }
 +            }
 +        }
@@ -312,3 +392,30 @@ index d7b6937..1c80c53 100644
  #[test]
  fn uniform_grey_centre_is_grade_plus_tint() {
      if !can_draw() {
+@@ -1110,12 +1229,16 @@ fn render_with_effects(
+     force_warp: bool,
+ ) -> Result<Vec<u8>, String> {
+     let geo = Geometry { w: rect.2, h: rect.3, origin: (rect.0, rect.1), scale: 1.0, radius_px: radius, cut_corners: true, shape: None, shadow: None };
++    render_effects_frame(src, sw, sh, &geo, look, effects, force_warp)
++}
++
++fn render_effects_frame(src: &[u8], sw: u32, sh: u32, geo: &Geometry, look: &Look, effects: GlassEffects, force_warp: bool) -> Result<Vec<u8>, String> {
+     let effects = effects.sanitized();
+     with_renderer(force_warp, |r| unsafe {
+         let e = |what: &'static str| move |er: windows::core::Error| format!("{what}: {er}");
+         let src_tex = Source::new(&r.g, sw, sh, Some(src)).map_err(e("source texture"))?;
+         let region = Region::new(&r.g, geo.w, geo.h, region_pad(geo.scale)).map_err(e("region texture"))?;
+-        let mut prepared = prep(r, &region, &src_tex, &geo, look, true);
++        let mut prepared = prep(r, &region, &src_tex, geo, look, true);
+         prepared.set_effects(effects, geo.scale);
+         let fmt = windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+         let bind = (windows::Win32::Graphics::Direct3D11::D3D11_BIND_RENDER_TARGET.0
+@@ -1123,7 +1246,7 @@ fn render_with_effects(
+         let off = gpu::tex2d(&r.g, geo.w, geo.h, 1, fmt, bind).map_err(e("target texture"))?;
+         let rtv = gpu::rtv_mip(&r.g, &off, fmt, 0).map_err(e("target view"))?;
+         r.g.ctx.ClearRenderTargetView(&rtv, &[0.0; 4]);
+-        gpu::glass_pass(r, &region, &prepared, &geo, &rtv);
++        gpu::glass_pass(r, &region, &prepared, geo, &rtv);
+         let out = gpu::readback(&r.g, &off, geo.w, geo.h, 4).map_err(e("read back"))?;
+         if let Err(er) = r.g.dev.GetDeviceRemovedReason() {
+             return Err(format!("the device was removed while drawing: {er}"));
