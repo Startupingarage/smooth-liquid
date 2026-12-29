@@ -128,7 +128,7 @@ pub struct Shown {
 
 impl Shown {
     pub fn needs_mouse_watch(&self, hands_off: bool) -> bool {
-        !hands_off && (self.panel.is_some() || self.menu.is_some())
+        !hands_off && (self.panel.as_ref().is_some_and(|p| p.monitor != PREFERENCES) || self.menu.is_some())
     }
 }
 
@@ -177,7 +177,58 @@ impl LensMode {
     }
 }
 
+/// Only physical screens reserve space, capture glass or get raised with the dock.
+/// Input and accessibility include the independent settings window as the last layer.
+pub const PREFERENCES: isize = isize::MIN;
+
+#[derive(Default)]
+pub struct Screens {
+    pub physical: Vec<Overlay>,
+    pub preferences: Option<Overlay>,
+}
+impl Screens {
+    pub fn all(&self) -> impl Iterator<Item = &Overlay> {
+        self.physical.iter().chain(self.preferences.iter())
+    }
+    pub fn all_mut(&mut self) -> impl Iterator<Item = &mut Overlay> {
+        self.physical.iter_mut().chain(self.preferences.iter_mut())
+    }
+    pub fn is_preferences(&self, h: isize) -> bool {
+        self.preferences.as_ref().is_some_and(|s| s.input == h)
+    }
+}
+impl std::ops::Deref for Screens {
+    type Target = [Overlay];
+    fn deref(&self) -> &[Overlay] { &self.physical }
+}
+impl std::ops::DerefMut for Screens {
+    fn deref_mut(&mut self) -> &mut [Overlay] { &mut self.physical }
+}
+impl std::ops::Index<usize> for Screens {
+    type Output = Overlay;
+    fn index(&self, index: usize) -> &Overlay {
+        if index == self.physical.len() { self.preferences.as_ref().expect("settings input") } else { &self.physical[index] }
+    }
+}
+impl std::ops::IndexMut<usize> for Screens {
+    fn index_mut(&mut self, index: usize) -> &mut Overlay {
+        if index == self.physical.len() { self.preferences.as_mut().expect("settings input") } else { &mut self.physical[index] }
+    }
+}
+impl<'a> IntoIterator for &'a Screens {
+    type Item = &'a Overlay;
+    type IntoIter = std::slice::Iter<'a, Overlay>;
+    fn into_iter(self) -> Self::IntoIter { self.physical.iter() }
+}
+impl<'a> IntoIterator for &'a mut Screens {
+    type Item = &'a mut Overlay;
+    type IntoIter = std::slice::IterMut<'a, Overlay>;
+    fn into_iter(self) -> Self::IntoIter { self.physical.iter_mut() }
+}
+
 pub struct Overlay {
+    pub native_page: Option<What>,
+    pub minimized: bool,
     pub m: Monitor,
     pub scale: f32,
     pub ctx: Ctx,
@@ -201,6 +252,7 @@ pub struct Overlay {
     lens: Lens,
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
+    dock_motion: Option<(Instant, smooth_compose::thumbs::Flight)>,
     strip: Option<Strip>,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
@@ -256,6 +308,8 @@ impl Overlay {
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
+            native_page: None,
+            minimized: false,
             ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
             scale,
@@ -278,6 +332,7 @@ impl Overlay {
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
             thumbs_at: None,
+            dock_motion: None,
             strip: None,
             bar: vec![],
             carriers: vec![],
@@ -300,10 +355,40 @@ impl Overlay {
             kept_off: false,
             hide_at: None,
         };
-        win::visible(show, true);
-        win::visible(input, true);
+        if show != input {
+            win::visible(show, true);
+            win::visible(input, true);
+        }
         Ok(o)
     }
+    pub fn preferences(gfx: &Rc<Gfx>, st: &State, motion: Motion, m: &Monitor, what: What, solid: bool) -> Result<Self> {
+        let handle = win::preferences(m, m.scale * st.cfg.general.size.factor(), st.pal.dark)?;
+        let mut area = m.clone();
+        area.id = PREFERENCES;
+        let mut s = Self::inside(gfx, st, &area, handle, handle).inspect_err(|_| win::destroy(handle))?;
+        s.native_page = Some(what);
+        s.position(st);
+        s.restyle(st, motion, solid, None)?;
+        Ok(s)
+    }
+
+    /// Keep client pixels and screen coordinates separate when the window changes monitors.
+    pub fn position(&mut self, st: &State) -> bool {
+        let Some((x, y, w, h, dpi)) = win::preferences_frame(self.input) else {
+            self.minimized = true;
+            return false;
+        };
+        let scale = (dpi * st.cfg.general.size.factor()).min(w as f32 / 540.0).min(h as f32 / 395.0).max(0.25);
+        let changed = self.minimized || self.scale != scale || (self.m.w, self.m.h) != (w, h);
+        self.minimized = false;
+        (self.m.x, self.m.y, self.m.w, self.m.h, self.m.scale) = (x, y, w, h, dpi);
+        self.scale = scale;
+        (self.ctx.w, self.ctx.h) = self.point(w, h);
+        self.host_bounds = (0, h);
+        self.dock_bounds = self.host_bounds;
+        changed
+    }
+
     /// Pixels of the window as units of the interface.
     pub fn point(&self, x: i32, y: i32) -> (f32, f32) {
         (x as f32 / self.scale, y as f32 / self.scale)
@@ -312,6 +397,10 @@ impl Overlay {
     /// Glass made of a lens over the wallpaper; `None` for live blur or a plain colour.
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&(Rc<Bitmap>, Rc<Bitmap>)>) -> Result<()> {
         let host = smooth_platform::util::win11();
+        if self.native_page.is_some() {
+            win::style_preferences(self.input, st.pal.dark);
+            self.position(st);
+        }
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
             Some((b, soft)) => Backdrop::Wallpaper(b.clone(), soft.clone(), !motion.reduced),
@@ -373,11 +462,14 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         // The tip layer is glass without an input region. Windows retains the drag.
-        let (panel, menu) = (mine(&shown.panel), mine(&shown.menu));
+        if self.minimized { return Ok(()); }
+        let native = self.native_page.is_some();
+        let panel = self.native_page.clone().map(|what| Panel { what, monitor: self.m.id, from: Rect::default() }).or_else(|| mine(&shown.panel));
+        let menu = mine(&shown.menu);
         let zones = st.zones.filter(|p| p.monitor == self.m.id).map(|p| Panel { what: What::Zones, monitor: p.monitor, from: p.bounds });
         let tip = zones.or_else(|| mine(&shown.picker)).or_else(|| mine(&shown.tip));
         let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
-        let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
+        let mut places = if native { vec![] } else { layout::islands(st, &sh, &mut self.ctx, grown) };
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
         if matches!(panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Tray))) {
             let old = self.surface(Slot::Bar(Island::Status)).filter(|s| s.what == What::Quick(Quick::Tray));
@@ -398,7 +490,7 @@ impl Overlay {
         let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
-        let first = self.bar.is_empty();
+        let first = !native && self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
 
         let mut old = std::mem::take(&mut self.bar);
@@ -483,6 +575,7 @@ impl Overlay {
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                What::Settings(_) if native => rect(0., 0., cx.ctx.w, cx.ctx.h),
                 What::Zones => p.from,
                 What::Start => layout::start(st, cx.ctx, s),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
@@ -508,7 +601,10 @@ impl Overlay {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
                     let jump = (matches!(p.what, What::Menu(_)) || p.what == What::Zones || s.what == What::Zones) && s.what != p.what;
-                    s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| s.what == p.what).or(motion.panel()) })?;
+                    if native && s.rect != r {
+                        s.glass.resize_overlay(size.0, size.1)?;
+                    }
+                    s.update(&cx, &p.what, r, dirty, if jump || native { None } else { motion.follow().filter(|_| s.what == p.what).or(motion.panel()) })?;
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
@@ -522,7 +618,11 @@ impl Overlay {
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
-                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    if native {
+                        s.glass.show()?;
+                    } else {
+                        s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    }
                     *slot = Some(s);
                 }
                 (Some(_), None) => {
@@ -538,6 +638,7 @@ impl Overlay {
                 (None, None) => {}
             }
         }
+        if native { return Ok(()); }
         self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
         if self.cargo.is_none() {
             self.pictures(motion);
@@ -669,6 +770,7 @@ impl Overlay {
             || self.target.as_ref().is_some_and(|t| t[0].at().is_some())
             || self.tip.as_ref().is_some_and(|s| s.what == What::Zones)
             || self.shot_flight.is_some()
+            || self.dock_motion.is_some()
             || !self.fading_drags.is_empty()
             // The input mask can shrink immediately, but the display HWND
             // must still fit a folding panel until its compositor spring ends.
@@ -987,6 +1089,27 @@ impl Overlay {
         let _ = self.panels.Children().and_then(|c| c.Remove(&v));
         true
     }
+    /// Reuse the click-through compositor host. The input mask never grows.
+    /// No polling: the UI only wakes once to release the DWM visual.
+    pub fn dock_motion(&mut self, st: &State, target: &smooth_platform::wins::Win, anchor: Rect, restoring: bool) {
+        use smooth_core::config::{MotionSpeed, WindowMotion};
+        let cfg = &st.cfg.look;
+        if cfg.windows == WindowMotion::System || self.side != Side::Here || !st.look.animations { return; }
+        let Some(frame) = smooth_platform::wins::dock_frame(target, self.m.id, restoring) else {return};
+        let size = st.cfg.bar.icon_size;
+        let icon = px(anchor.center(size, size), self.scale);
+        let duration = Duration::from_millis(match cfg.speed { MotionSpeed::Snappy=>137, MotionSpeed::Normal=>180, MotionSpeed::Relaxed=>235 });
+        let route = smooth_compose::thumbs::Journey { frame, icon, restoring, bottom: st.cfg.bar.edge == Edge::Bottom, taper: cfg.windows == WindowMotion::ToIcon, duration };
+        self.dock_motion = None;
+        if self.fit_host((0, self.m.h)).is_ok() {
+            if let Some(flight) = self.thumbs.flight(target.hwnd, route) {
+                self.dock_motion = Some((Instant::now()+duration, flight));
+            } else {
+                self.fit_content();
+            }
+        }
+    }
+
     /// The picture of a screenshot flies from the pointer into the pill. Says when it is there; `None`
     /// if it cannot go.
     pub fn fly(&mut self, st: &State, motion: Motion, f: &Flight) -> Option<Duration> {
@@ -1041,6 +1164,28 @@ impl Overlay {
         }
         self.lens_mode = mode;
         Ok(())
+    }
+
+    /// Describe the material currently used by the bar, independently of the preset.
+    /// This reads only existing compositor state. It never requests capture.
+    pub fn material_note(&self, st: &State) -> &'static str {
+        use smooth_core::{config::Glass, i18n::tr};
+        match &self.style.backdrop {
+            _ if !st.look.transparency => tr("Glass effects are off in Windows"),
+            Backdrop::Solid if st.cfg.look.glass == Glass::Solid => tr("Solid colour. No window capture."),
+            Backdrop::Solid => tr("The desktop image is unavailable. Showing a solid colour."),
+            Backdrop::Live if st.cfg.look.glass == Glass::Live => tr("Windows blur. No window capture."),
+            Backdrop::Live => tr("Windows blur while the desktop image is unavailable."),
+            Backdrop::Wallpaper(..) => match (self.lens_mode, &self.live) {
+                (LensMode::Paused, _) => tr("Full screen or hidden bar. Glass is paused."),
+                (LensMode::PanelsOnly, _) => tr("A browser is maximized. The bar uses matte glass."),
+                (_, None) => tr("Wallpaper only. GPU glass is unavailable or disabled."),
+                (_, Some(_)) if !self.style.host_backdrop => tr("Desktop glass without window capture"),
+                (_, Some(l)) if !l.accepts_windows() => tr("Desktop only. Borderless capture is not available."),
+                (_, Some(l)) if l.active() == 0 => tr("Desktop only. No window frames in use."),
+                _ => tr("Live glass with window frames."),
+            },
+        }
     }
 
     pub fn uses_desktop(&self) -> bool {
@@ -1208,6 +1353,10 @@ impl Overlay {
             self.thumbs.show(&list, 9.0 * self.scale);
         }
         soon(self.thumbs_at);
+        if self.dock_motion.as_ref().is_some_and(|(t, _)| now >= *t) {
+            self.dock_motion = None;
+        }
+        soon(self.dock_motion.as_ref().map(|(t, _)| *t));
         let panels = &self.panels;
         self.fading_drags.retain(|(v, t)| {
             if now >= *t {
@@ -1240,12 +1389,13 @@ impl Overlay {
 
 impl Drop for Overlay {
     fn drop(&mut self) {
+        self.dock_motion = None;
         self.thumbs.clear();
         self.strip = None;
         crate::uia::forget(self.input);
         crate::drop::refuse(self.input);
         win::destroy(self.input);
-        win::destroy(self.show);
+        if self.show != self.input { win::destroy(self.show); }
     }
 }
 

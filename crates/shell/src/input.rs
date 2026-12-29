@@ -36,6 +36,7 @@ pub enum Grab {
     },
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool),
+    ColorWheel(Rect),
     Text(Field, Slot),
     /// An app being moved along the bar.
     App(String, isize),
@@ -86,7 +87,7 @@ const NOTCH: f32 = 92.0;
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
-        self.screens.iter().position(|s| s.input == win)
+        self.screens.all().position(|s| s.input == win)
     }
 
     pub fn input(&mut self, e: Ev) {
@@ -194,6 +195,7 @@ impl App {
                     _ => {}
                 }
             }
+            Grab::ColorWheel(r) => self.color_drag(Some((*r, x, y)), 0.),
             Grab::Slide(s, r, thick) => {
                 let (s, r, thick) = (s.clone(), *r, *thick);
                 self.slide(&s, r, thick, x);
@@ -414,6 +416,9 @@ impl App {
         self.point(n, Some((x, y)));
         self.hide_tip();
         self.show_focus(None);
+        if self.screens.is_preferences(h) {
+            self.resume_preferences();
+        }
         let hit = self.screens[n].hit(&self.st, x, y);
         if self.dismiss_at(hit.map(|(slot, place)| (n, slot, place)), Some(button)) || button == Button::Extra {
             return;
@@ -439,6 +444,10 @@ impl App {
         }
         win::capture(Some(h));
         self.grab = match (&spot.act, button) {
+            (Act::Color(crate::palette::Action::Wheel), Button::Left) => {
+                self.color_drag(Some((r, x, y)), 0.);
+                Grab::ColorWheel(r)
+            }
             (Act::Slide(s), Button::Left) => {
                 let thick = spot.r.h > 26.0;
                 self.slide(s, r, thick, x);
@@ -545,7 +554,8 @@ impl App {
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
-        if let Some(n) = self.screens.iter().position(|s| s.m.id == monitor) {
+        let index = self.screens.all().position(|s| s.m.id == monitor);
+        if let Some(n) = index {
             self.point(n, Some((x, y)));
         }
     }
@@ -573,7 +583,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) => {}
+            Grab::Text(..) | Grab::ColorWheel(_) => {}
         }
     }
 
@@ -611,6 +621,8 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
+            Slide::Frame(axis) => self.scene_adjust(*axis, v),
+            Slide::Value => self.color_drag(None, v),
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
@@ -655,7 +667,7 @@ impl App {
         self.shown.held = Some((i, x));
         self.dirty |= topic::VIEW;
         // The first island to the right of the pointer comes after it.
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
+        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && !b.0.fixed() && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
         let mut order = self.st.cfg.bar.order.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
@@ -792,6 +804,8 @@ impl App {
                 self.dirty |= topic::SEARCH;
             }
             Field::Town => self.later(Tick::Towns, 350),
+            Field::Hex => self.color_input(),
+            Field::Process => self.st.processes.reset(),
             Field::Filter => self.filter_switcher(),
             Field::Filename => self.queue_files(300),
             Field::Clips => self.first_clip(),
@@ -811,6 +825,8 @@ impl App {
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
+            VK_ESCAPE if self.panel() == Some(&What::Settings(Page::Wall)) && (self.st.studio.photo.is_some() || self.st.studio.video.is_some()) && !self.st.studio.busy => return self.scene_action(crate::studio::Action::Back),
+            VK_ESCAPE if self.panel() == Some(&What::Settings(Page::Look)) && self.st.color_picker.is_some() => return self.color_action(crate::palette::Action::Discard),
             VK_ESCAPE if self.panel() == Some(&What::Start) && self.st.start_all && !searching => {
                 self.st.start_all = false;
                 self.dirty |= topic::VIEW;
@@ -822,7 +838,7 @@ impl App {
             }
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Filename) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Filename | Field::Process) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
@@ -832,6 +848,7 @@ impl App {
                         self.forget_password();
                         self.dirty |= topic::VIEW;
                     }
+                    _ if self.in_preferences() => self.close_preferences(),
                     _ => self.close(true),
                 }
                 return;
@@ -901,7 +918,7 @@ impl App {
     /// The surface that has the keyboard.
     pub fn front(&self) -> Option<(usize, Slot)> {
         let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
-        let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
+        let n = self.screens.all().position(|s| s.m.id == p.monitor)?;
         let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
         Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what).map(Slot::Bar))?))
     }
@@ -1002,7 +1019,7 @@ impl App {
     /// After repainting: places have new numbers or are gone, and pages may be new.
     pub fn check_focus(&mut self) {
         // A list changed under its chrome: a place kept by number would be another control.
-        let swapped: Vec<(isize, Slot)> = self.screens.iter_mut().flat_map(|s| s.swapped().into_iter().map(move |slot| (s.input, slot))).collect();
+        let swapped: Vec<(isize, Slot)> = self.screens.all_mut().flat_map(|s| s.swapped().into_iter().map(move |slot| (s.input, slot))).collect();
         if let Some((w, slot, p)) = self.focus.filter(|f| swapped.contains(&(f.0, f.1))) {
             // The tab that was pressed is still there, and the keyboard goes on from it.
             let name = self.index(w).and_then(|n| self.screens[n].spot(slot, p)).map(|s| s.0.label.as_str());
@@ -1242,6 +1259,7 @@ impl App {
     /// Asked for by a screen reader.
     pub fn asked(&mut self, h: isize, id: usize, what: Ask) {
         let Some((slot, place)) = crate::uia::decode(id) else { return };
+        if self.screens.is_preferences(h) { self.resume_preferences(); }
         let Some(n) = self.index(h) else { return };
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
         match (what, &s.act) {

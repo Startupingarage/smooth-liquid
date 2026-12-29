@@ -33,6 +33,8 @@ impl App {
         }
         match a {
             Act::None | Act::Slide(_) => {}
+            Act::Color(action) => self.color_action(action),
+            Act::Processes(action) => self.process_action(action, at.monitor),
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
@@ -56,9 +58,10 @@ impl App {
             }
             Act::Files(action) => self.file_action(action),
             Act::Review(action) => self.review_memory(action),
+            Act::Close if self.in_preferences() => self.close_preferences(),
             Act::Close => self.close(true),
 
-            Act::App(id) => self.app(&id, at.monitor),
+            Act::App(id) => self.app(&id, at),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
@@ -157,6 +160,20 @@ impl App {
                 self.dirty |= topic::TIMER;
             }
 
+            Act::News(a) => {
+                use crate::views::news::{self,Action};
+                let n = news::total(&self.st);
+                let current = self.st.update.story % n;
+                match a {
+                    Action::Previous => self.st.update.story = (current+n-1)%n,
+                    Action::Next => self.st.update.story = (current+1)%n,
+                    Action::Dismiss => {
+                        let version = news::version(&self.st).to_string();
+                        self.set(|c| c.general.dismissed_news = version);
+                    }
+                }
+                self.dirty |= topic::UPDATE;
+            }
             Act::Tab(t) => {
                 self.set_field(None);
                 self.st.tab = t;
@@ -337,6 +354,7 @@ impl App {
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
 
             Act::Wallpaper(p) => self.to.wallpaper.set(p),
+            Act::Studio(action) => self.scene_action(action),
             Act::ScreenDay(d) => {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
@@ -413,8 +431,8 @@ impl App {
         self.st.windows_on(id, monitor).iter().map(|w| w.hwnd).collect()
     }
     /// A click on an app: start it, bring it forward, put it away, or go to its next window.
-    fn app(&mut self, id: &str, monitor: isize) {
-        let w = self.windows_of(id, monitor);
+    fn app(&mut self, id: &str, at: At) {
+        let w = self.windows_of(id, at.monitor);
         let front = w.iter().position(|h| *h == self.st.active);
         let away = front.is_some_and(|i| self.st.wins.iter().any(|x| x.hwnd == w[i] && x.minimized));
         let Some(first) = w.first().copied() else {
@@ -424,6 +442,7 @@ impl App {
             Some(i) if w.len() == 1 => {
                 self.close(false);
                 self.poke(id, Poke::Dip);
+                self.dock_motion(w[i], at, false);
                 wins::minimize(w[i]);
             }
             Some(_) => {
@@ -435,8 +454,18 @@ impl App {
             None => {
                 self.close(false);
                 self.poke(id, Poke::Hop(STEP));
+                self.dock_motion(first, at, true);
                 wins::activate(first);
             }
+        }
+    }
+    fn dock_motion(&mut self, h: isize, at: At, restoring: bool) {
+        use smooth_core::config::{Island, WindowMotion};
+        if self.st.cfg.look.windows == WindowMotion::System || at.slot != Slot::Bar(Island::Apps)
+            || self.game || self.covered.contains(&at.monitor) || !self.visible || !self.st.look.animations { return; }
+        let Some(target) = self.st.wins.iter().find(|win| win.hwnd == h && win.minimized == restoring) else { return };
+        if let Some(screen) = self.screens.iter_mut().find(|s| s.m.id == at.monitor) {
+            screen.dock_motion(&self.st, target, at.from, restoring);
         }
     }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
@@ -519,7 +548,7 @@ impl App {
                     self.act(crate::views::files::row_action(first), self.keyboard());
                 }
             }
-            Field::Search | Field::Filter | Field::Clips => {}
+            Field::Search | Field::Filter | Field::Clips | Field::Process => {}
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 let Some(e) = quickadd::parse(&text, today) else { return };
@@ -593,6 +622,8 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
+            Field::PicturePath => self.scene_action(crate::studio::Action::Go),
+            Field::Hex => self.color_action(crate::palette::Action::Apply),
             Field::Name | Field::Font | Field::Github => self.set_field(None),
         }
     }

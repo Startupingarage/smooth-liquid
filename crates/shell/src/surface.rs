@@ -489,7 +489,10 @@ impl Page {
                         l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
                         holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
                     }
-                    if fresh {
+                    if fresh || changed {
+                        if !fresh && live.sprite.draw == Drawn::Mark && s.draw != Drawn::Mark {
+                            l.visual.SetRotationAngleInDegrees(0.)?;
+                        }
                         // It stands on the edge of the screen; the mark turns around its middle.
                         let ground = if s.draw == Drawn::Mark { r.h / 2.0 } else { self.ground(cx, r.h) };
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
@@ -804,7 +807,8 @@ impl Surface {
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
-        Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
+        let native = cx.ctx.monitor == crate::overlay::PREFERENCES && matches!(self.what, What::Settings(_));
+        Shape { rect: px(r, cx.scale), radius: if native { 0.0 } else { views::radius(&self.what, r.h) * cx.scale } }
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {

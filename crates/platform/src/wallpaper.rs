@@ -1,5 +1,7 @@
 // Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
 //! The desktop picture: which it is, what it looks like, and changing it.
+pub mod studio;
+pub mod movie;
 use crate::image::{self, Pixels};
 use crate::util::take;
 use windows::core::*;

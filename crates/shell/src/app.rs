@@ -12,7 +12,7 @@ use crate::views::topic;
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
-use smooth_core::color::{Color, Palette};
+use smooth_core::color::Color;
 use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
@@ -132,7 +132,7 @@ pub struct Services {
     pub net: Sender<net::Cmd>,
     pub notes: Sender<notify::Cmd>,
     pub light: Sender<power::Cmd>,
-    pub stats: Sender<Option<bool>>,
+    pub stats: Sender<crate::processes::Demand>,
     activity: jobs::activity::Worker,
     pub clips: Sender<()>,
     pub loader: Loader,
@@ -159,7 +159,7 @@ pub struct App {
     rx: Receiver<Msg>,
     host: isize,
     pub to: Services,
-    pub screens: Vec<Overlay>,
+    pub screens: crate::overlay::Screens,
     pub shown: Shown,
     pub dirty: u32,
     timers: Vec<(Tick, Instant)>,
@@ -203,7 +203,7 @@ pub struct App {
     zone_drag: Option<crate::snap::Drag>,
     edge_dwell: crate::browser::Dwell,
     pub game: bool,
-    visible: bool,
+    pub(crate) visible: bool,
     listening: bool,
     used: (String, i64),
     /// The last notification shown, and when.
@@ -295,7 +295,7 @@ impl App {
             rx,
             host,
             to,
-            screens: vec![],
+            screens: Default::default(),
             shown: Shown::default(),
             dirty: topic::ALL,
             timers: vec![],
@@ -369,6 +369,7 @@ impl App {
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
         a.wallpaper();
+        a.reconcile_movie(false);
         a.power();
         let now = Instant::now();
         for t in [Tick::Optics, Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
@@ -462,7 +463,7 @@ impl App {
         }
         let now = Instant::now();
         let mut next = None::<Instant>;
-        for s in &mut self.screens {
+        for s in self.screens.all_mut() {
             if let Some(t) = s.tick(now) {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
@@ -470,9 +471,20 @@ impl App {
         self.timers.iter().map(|t| t.1).chain(next).min()
     }
 
-    fn refresh(&mut self, dirty: u32) {
+    fn update_glass_label(&mut self) -> bool {
+        if self.screens.preferences.as_ref().is_none_or(|p| p.minimized || p.native_page != Some(What::Settings(Page::Look))) {
+            return false;
+        }
+        let material = self.screens.first().map_or("", |s| s.material_note(&self.st));
+        std::mem::replace(&mut self.st.material, material) != material
+    }
+
+    fn refresh(&mut self, mut dirty: u32) {
+        if self.update_glass_label() {
+            dirty |= topic::VIEW;
+        }
         let mut failed = false;
-        for s in &mut self.screens {
+        for s in self.screens.all_mut() {
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
         }
         // The graphics device can be taken away at any time: a driver update, a crash, sleep.
@@ -480,7 +492,7 @@ impl App {
         if recovered {
             self.restyle();
             failed = false;
-            for s in &mut self.screens {
+            for s in self.screens.all_mut() {
                 failed |= s.refresh(&self.st, self.motion, &self.shown, topic::ALL).is_err();
             }
         }
@@ -527,7 +539,7 @@ impl App {
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
+        let stats = self.processes_visible() || widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -633,6 +645,9 @@ impl App {
                 for s in &mut self.screens {
                     busy |= s.gpu_tick(&self.st, self.visible && !self.game);
                 }
+                if self.update_glass_label() {
+                    self.dirty |= topic::VIEW;
+                }
                 self.after(Tick::Optics, if busy || self.edge_dwell.pending() { 33 } else { 125 });
             }
             Tick::Minute => {
@@ -654,7 +669,11 @@ impl App {
                     Some(What::Widget(Island::Cpu)) => Some(false),
                     _ => None,
                 };
-                let _ = self.to.stats.send(top);
+                let list = self.processes_visible();
+                if self.visible && !self.game && self.st.cfg.bar.cpu_temperature && (top == Some(false) || list) {
+                    self.st.processes.refresh_temperature(&self.link);
+                }
+                let _ = self.to.stats.send(crate::processes::Demand { widget: top, list });
             }
             Tick::Pill => {
                 let now = Instant::now();
@@ -811,6 +830,29 @@ impl App {
 
     fn event(&mut self, e: Ev) {
         match e {
+            Ev::WindowLayout(h) => {
+                if let Some(s) = self.screens.preferences.as_mut().filter(|s| s.input == h) {
+                    let old_scale = s.scale;
+                    if s.position(&self.st) {
+                        if old_scale != s.scale {
+                            let solid = !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid;
+                            let _ = s.restyle(&self.st, self.motion, solid, None);
+                        }
+                        self.dirty |= topic::VIEW;
+                    }
+                }
+            }
+            Ev::WindowClose(h) => {
+                if self.screens.is_preferences(h) { self.close_preferences(); }
+            }
+            Ev::Active(h, on) if self.screens.is_preferences(h) => {
+                if on {
+                    self.resume_preferences();
+                } else if self.in_preferences() && !self.click_protected() {
+                    // Release keyboard ownership only. The native window remains.
+                    self.close(false);
+                }
+            }
             Ev::Active(h, on) => {
                 if !self.screens.iter().any(|s| s.input == h) {
                     return;
@@ -873,6 +915,7 @@ impl App {
             Ev::Visible(on) => {
                 self.screen_time();
                 self.visible = on;
+                self.movie_visibility();
                 if !on {
                     self.cancel_zones();
                 }
@@ -881,6 +924,7 @@ impl App {
             Ev::Power => self.power(),
             Ev::Explorer => {
                 Log::Restored.record();
+                self.reconcile_movie(true);
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if self.protected && self.st.cfg.general.replace_taskbar {
                     taskbar::cover_again();
@@ -1111,7 +1155,11 @@ impl App {
                     self.dirty |= topic::ACTIVITY;
                 }
             }
-            Msg::Stats(s, top) => {
+            Msg::Temperature(value) => {
+                st.processes.temperature_done(value, st.cfg.bar.cpu_temperature);
+                self.dirty |= topic::STATS;
+            }
+            Msg::Stats(s, sample) => {
                 st.cpu.push_back(s.cpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
                 while st.cpu.len() > 60 {
@@ -1121,8 +1169,9 @@ impl App {
                     st.traffic.pop_front();
                 }
                 st.stats = s;
-                if let Some(t) = top {
-                    st.top = t;
+                if let Some(t) = sample.top { st.top = t; }
+                if let Some(rows) = sample.rows.filter(|_| self.processes_visible()) {
+                    self.st.processes.receive(rows);
                 }
                 self.dirty |= topic::STATS;
             }
@@ -1277,6 +1326,8 @@ impl App {
             Msg::Desktop(revision, frames) => {
                 self.desktop.finish(revision, frames, &mut self.screens, |id| self.walls.get(&id).map(|p| p.0.clone()));
             }
+            Msg::Studio(r) => self.scene_reply(r),
+            Msg::Movie(r) => self.movie_status(r),
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
@@ -1314,7 +1365,8 @@ impl App {
             },
             reduced: !sys.animations,
         };
-        self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        let solid = (!sys.transparency || cfg.look.glass == Glass::Solid).then(|| Color::parse(&cfg.look.panel_color)).flatten();
+        self.st.pal = crate::palette::palette(dark, accent, cfg.look.tint, solid);
         if cfg.look.glass == Glass::Widgets {
             self.st.pal = self.st.pal.for_widgets();
         }
@@ -1333,7 +1385,7 @@ impl App {
         self.desktop.invalidate(650);
         let solid = self.solid();
         let use_wall = self.wallpaper_glass();
-        for s in &mut self.screens {
+        for s in self.screens.all_mut() {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
         }
@@ -1356,9 +1408,9 @@ impl App {
     fn build(&mut self, monitors: Vec<util::Monitor>) -> Result<()> {
         self.cancel_zones();
         self.st.displays = monitors.iter().map(crate::snap::Display::from).collect();
-        self.screens.clear();
+        self.screens.physical.clear();
         for m in monitors {
-            self.screens.push(Overlay::new(&self.gfx, &self.st, &m)?);
+            self.screens.physical.push(Overlay::new(&self.gfx, &self.st, &m)?);
         }
         for s in &self.screens {
             crate::drop::accept(s.input);
@@ -1375,6 +1427,7 @@ impl App {
     }
     /// Screens came, went or changed size.
     fn rebuild(&mut self) {
+        self.reconcile_movie(false);
         let now = self.monitors();
         if !self.retry_display && !now.is_empty() && now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m) {
             if self.gfx.recover() {
@@ -1394,6 +1447,7 @@ impl App {
             self.later(Tick::Display, 800);
             return;
         }
+        let editing = self.in_preferences();
         self.mouse_watch = None;
         if self.panel() == Some(&What::Files) {
             self.leave_files();
@@ -1414,6 +1468,7 @@ impl App {
         self.gfx.recover();
         self.painted = false;
         self.retry_display = self.build(monitors).is_err();
+        if editing { self.resume_preferences(); }
         if !self.retry_display {
             // New input windows start visible. An ongoing game may not produce
             // another change of state in look_around.
@@ -1667,6 +1722,7 @@ impl App {
             }
         }
         self.covered = covered;
+        self.movie_visibility();
         self.aside();
     }
     /// Show as much of the bar on each screen as is wanted there.
@@ -1797,7 +1853,7 @@ impl App {
         }
     }
     pub fn screen(&self, id: isize) -> Option<&Overlay> {
-        self.screens.iter().find(|s| s.m.id == id)
+        self.screens.all().find(|s| s.m.id == id)
     }
 
     fn watch_clicks(&mut self) {
@@ -1812,6 +1868,70 @@ impl App {
         crate::input::click_protected(&self.grab, self.tray_menu.is_some(), self.shown.picker.is_some() || crate::pick::active())
     }
 
+    pub fn in_preferences(&self) -> bool {
+        self.shown.panel.as_ref().is_some_and(|p| p.monitor == crate::overlay::PREFERENCES)
+    }
+
+    /// The settings window is independent of the currently open dock popup.
+    /// Restore keyboard routing on activation without rebuilding its contents.
+    pub fn resume_preferences(&mut self) {
+        let Some(what) = self.screens.preferences.as_ref().and_then(|w| w.native_page.clone()) else { return };
+        if self.in_preferences() && self.panel() == Some(&what) { return; }
+        self.close(false);
+        self.shown.panel = Some(Panel { what, monitor: crate::overlay::PREFERENCES, from: Rect::default() });
+        self.watch_clicks();
+        self.dirty |= topic::VIEW;
+    }
+
+    pub fn close_preferences(&mut self) {
+        let Some(h) = self.screens.preferences.as_ref().map(|s| s.input) else { return };
+        if self.in_preferences() {
+            self.let_go();
+            self.close(false);
+        }
+        if self.hover.is_some_and(|p| p.0 == h) { self.hover = None; }
+        if self.pointer.is_some_and(|p| p.0 == h) { self.pointer = None; }
+        self.screens.preferences = None;
+        self.st.processes.clear();
+        self.st.drafts.remove(&Field::Process);
+        self.st.studio.reset();
+        self.trim_gallery();
+        self.st.color_picker = None;
+        self.dirty |= topic::VIEW;
+    }
+
+    fn show_preferences(&mut self, page: Page, origin: Option<isize>) -> Result<()> {
+        let mut what = What::Settings(page);
+        let fresh = self.screens.preferences.is_none();
+        if fresh {
+            let at = origin.unwrap_or_else(|| self.here());
+            let m = self.screens.iter().find(|s| s.m.id == at).or_else(|| self.screens.first()).ok_or_else(windows::core::Error::empty)?.m.clone();
+            self.screens.preferences = Some(Overlay::preferences(&self.gfx, &self.st, self.motion, &m, what.clone(), self.solid())?);
+        } else if page == Page::General && origin != Some(crate::overlay::PREFERENCES) {
+            // The gear and a second invocation return to the last open section.
+            if let Some(old) = self.screens.preferences.as_ref().and_then(|w| w.native_page.clone()) {
+                what = old;
+            }
+        }
+        let window = self.screens.preferences.as_mut().unwrap();
+        let changed = window.native_page.as_ref() != Some(&what);
+        window.native_page = Some(what.clone());
+        let h = window.input;
+        self.resume_preferences();
+        if fresh || changed {
+            self.st.color_picker = None;
+            self.prepare(&what);
+        }
+        if fresh {
+            if let Some(s) = &mut self.screens.preferences {
+                s.refresh(&self.st, self.motion, &self.shown, topic::ALL)?;
+            }
+        }
+        win::show_preferences(h, !self.run.hands_off);
+        self.dirty |= topic::VIEW;
+        Ok(())
+    }
+
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
         if self.panel().is_none() {
@@ -1820,9 +1940,15 @@ impl App {
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
+        if let What::Settings(page) = what {
+            if self.show_preferences(page, monitor).is_ok() { return; }
+            // A failed native creation must leave a route back into settings.
+            self.close_preferences();
+        }
         // A screen that has just lost its bar cannot show anything.
-        let monitor = monitor.filter(|m| self.screen(*m).is_some()).unwrap_or_else(|| match &self.shown.panel {
-            Some(p) => p.monitor,
+        let monitor = monitor.filter(|m| *m != crate::overlay::PREFERENCES && self.screen(*m).is_some()).unwrap_or_else(|| match &self.shown.panel {
+            Some(p) if p.monitor != crate::overlay::PREFERENCES => p.monitor,
+            Some(_) => self.here(),
             None => self.here(),
         });
         let island = match &what {
@@ -1944,6 +2070,20 @@ impl App {
                 self.later(Tick::Stats, 0);
             }
             What::Settings(page) => {
+                if *page == Page::Processes {
+                    self.later(Tick::Stats, 0);
+                } else {
+                    self.st.processes.clear();
+                    self.st.drafts.remove(&Field::Process);
+                }
+                if *page == Page::Wall {
+                    if self.st.studio.rows.is_empty() && !self.st.studio.busy {
+                        self.scene_start(crate::studio::Location::Gallery);
+                    }
+                } else if self.st.studio.photo.is_some() || self.st.studio.video.is_some() || !self.st.studio.rows.is_empty() || self.st.studio.busy {
+                    self.st.studio.reset();
+                    self.trim_gallery();
+                }
                 let c = &self.st.cfg;
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
@@ -2402,6 +2542,13 @@ impl App {
         if was == now {
             return;
         }
+        if was.look.live_path != now.look.live_path || was.look.live_monitor != now.look.live_monitor {
+            self.reconcile_movie(true);
+        }
+        if was.bar.cpu_temperature != now.bar.cpu_temperature {
+            self.st.processes.hide_temperature();
+            self.after(Tick::Stats, 0);
+        }
         if was.general.diagnostics != now.general.diagnostics {
             diagnostics::configure(now.general.diagnostics);
             Log::Enabled.record();
@@ -2523,6 +2670,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        self.st.live.movie = None;
         self.mouse_watch = None;
         win::accept_folders(None);
         if self.st.cfg.modules.folders && !self.run.trial && !self.run.hands_off {
@@ -2536,7 +2684,7 @@ impl App {
         audio::stop_listening();
         keys::stop();
         tray::stop();
-        self.screens.clear();
+        self.screens = Default::default();
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));
         }
@@ -2786,8 +2934,50 @@ fn win_panels_over_fullscreen() -> Result<()> {
             a.act(right, click);
             a.settle();
             assert_eq!(a.panel(), Some(&What::Settings(Page::Modules)));
-            assert!(a.screens[0].surface(Slot::Sheet).unwrap().glass.gpu_ready());
-            a.close(true);
+            let settings = a.screens.preferences.as_ref().expect("native settings");
+            assert!(settings.surface(Slot::Sheet).is_some());
+            assert!(a.screens[0].surface(Slot::Sheet).is_none());
+            let hw = settings.input;
+            let native = util::hwnd(hw);
+            let style = unsafe { GetWindowLongW(native, GWL_STYLE) } as u32;
+            assert_eq!(style & WS_OVERLAPPEDWINDOW.0, WS_OVERLAPPEDWINDOW.0);
+            assert_eq!(unsafe { GetWindowLongW(native, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0, 0);
+            // Exercise the non-client path without driving the user's mouse.
+            let (x, y, cw, ch, _) = win::preferences_frame(hw).expect("client area");
+            unsafe {
+                let mut r = windows::Win32::Foundation::RECT::default();
+                GetWindowRect(native, &mut r)?;
+                SetWindowPos(native, None, r.left + 20, r.top + 10, r.right - r.left - 100, r.bottom - r.top - 65, SWP_NOZORDER | SWP_NOACTIVATE)?;
+            }
+            a.event(Ev::WindowLayout(hw));
+            a.settle();
+            let (xx, yy, nw, nh, _) = win::preferences_frame(hw).unwrap();
+            assert_ne!((xx, yy), (x, y));
+            assert_ne!((nw, nh), (cw, ch));
+            assert_eq!(a.screens.preferences.as_ref().map(|s| (s.m.x, s.m.y, s.m.w, s.m.h)), Some((xx, yy, nw, nh)));
+            unsafe { let _ = ShowWindow(native, SW_SHOWMINNOACTIVE); }
+            a.event(Ev::WindowLayout(hw));
+            a.settle();
+            assert!(a.screens.preferences.as_ref().unwrap().minimized);
+            a.event(Ev::Active(hw, false));
+            a.settle();
+            assert!(a.panel().is_none() && wins::exists(hw));
+            a.event(Ev::Call(Call::Show));
+            assert_eq!(a.panel(), Some(&What::Settings(Page::Modules)));
+            assert_eq!(a.screens.preferences.as_ref().unwrap().input, hw);
+            a.event(Ev::WindowLayout(hw));
+            a.settle();
+            assert!(!a.screens.preferences.as_ref().unwrap().minimized);
+            a.event(Ev::Active(hw, false));
+            a.open(What::Start, Some(monitor), None);
+            a.settle();
+            assert!(wins::exists(hw));
+            assert_eq!(a.panel(), Some(&What::Start));
+            a.event(Ev::Active(hw, true));
+            a.settle();
+            assert_eq!(a.panel(), Some(&What::Settings(Page::Modules)));
+            a.event(Ev::WindowClose(hw));
+            assert!(!wins::exists(hw));
             a.settle();
             assert!(matches!(left, Act::Files(Action::Launch)));
             a.act(Act::Open(What::Files), click);

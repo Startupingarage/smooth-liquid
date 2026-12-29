@@ -7,7 +7,9 @@ use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObj
 use windows::core::HSTRING;
 
 pub(crate) fn managed() -> bool {
-    std::env::var("RUSTYFILES_INSTANCE").is_ok_and(|id| id.starts_with("Liquid-")) && std::env::var_os("RUSTYFILES_CONFIG_DIR").is_some()
+    static MANAGED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *MANAGED.get_or_init(|| std::env::var("RUSTYFILES_INSTANCE").is_ok_and(|id| id.starts_with("Liquid-"))
+        && std::env::var_os("RUSTYFILES_CONFIG_DIR").is_some())
 }
 
 pub(crate) fn start(cx: &mut App) {

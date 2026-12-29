@@ -100,6 +100,24 @@ pub fn front(top: Option<&Win>, m: &Monitor) -> Front {
     Front::classify(w, expanded(w, m))
 }
 
+/// A floating utility may be in front of a maximized application.
+/// Called only for an enabled video wallpaper when visibility changes.
+pub fn desktop_covered(windows: &[Win], m: &Monitor) -> bool {
+    windows.iter().any(|w| {
+        if w.pid == std::process::id() || w.minimized || w.monitor != m.id {
+            return false;
+        }
+        let h = hwnd(w.hwnd);
+        unsafe {
+            IsWindowVisible(h).as_bool()
+                && !IsIconic(h).as_bool()
+                && MonitorFromWindow(h, MONITOR_DEFAULTTONULL).0 as isize == m.id
+                && !smooth_platform::wins::cloaked(h)
+                && expanded(w, m)
+        }
+    })
+}
+
 fn expanded(w: &Win, m: &Monitor) -> bool {
     let h = hwnd(w.hwnd);
     unsafe {

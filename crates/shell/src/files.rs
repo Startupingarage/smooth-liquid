@@ -286,7 +286,7 @@ impl App {
     }
 }
 
-fn drives() -> Listing {
+pub(crate) fn drives() -> Listing {
     let mask = unsafe { GetLogicalDrives() };
     let mut listing = Listing::default();
     for letter in b'A'..=b'Z' {
@@ -309,6 +309,10 @@ fn shown(attrs: u32, hidden: bool) -> bool {
 // Enumerate direct children on the worker. Keep the native filename for
 // opening, use a lossy copy only for case-insensitive filtering and sorting.
 fn list(path: &Path, recent: bool, hidden: bool, query: &str, cancel: &AtomicBool) -> Outcome<Listing> {
+    list_filtered(path,recent,hidden,query,cancel,|_|true,MAX_ROWS)
+}
+
+pub(crate) fn list_filtered(path: &Path, recent: bool, hidden: bool, query: &str, cancel: &AtomicBool, include: fn(&Path)->bool, max:usize) -> Outcome<Listing> {
     if cancel.load(Relaxed) {
         return Err("Cancelled");
     }
@@ -339,14 +343,15 @@ fn list(path: &Path, recent: bool, hidden: bool, query: &str, cancel: &AtomicBoo
             continue;
         }
         let directory = meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
+        if !directory && !include(&item) { continue; }
         rows.push((meta.last_write_time(), name, Row { path: item, directory, bytes: (!directory).then_some(meta.len()) }));
     }
     rows.sort_unstable_by(|a, b| {
         let first = if recent { b.0.cmp(&a.0) } else { b.2.directory.cmp(&a.2.directory) };
         first.then_with(|| a.1.cmp(&b.1))
     });
-    limited |= rows.len() > MAX_ROWS;
-    Ok(Listing { rows: rows.into_iter().take(MAX_ROWS).map(|(_, _, e)| e).collect(), limited, total: None })
+    limited |= rows.len() > max;
+    Ok(Listing { rows: rows.into_iter().take(max).map(|(_, _, e)| e).collect(), limited, total: None })
 }
 
 // The single Liquid release carries all tools. Extract just the requested
@@ -484,6 +489,10 @@ impl App {
                 }
             });
         }
+    }
+
+    pub fn select_file(&mut self, path: PathBuf) {
+        self.launch_window(Manager::Select(path), true);
     }
 
     pub fn open_files(&mut self, folder: Option<PathBuf>) {

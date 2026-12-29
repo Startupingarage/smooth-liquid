@@ -37,6 +37,8 @@ pub enum Ev {
     Key(u16),
     Char(char),
     Active(isize, bool),
+    WindowLayout(isize),
+    WindowClose(isize),
     /// The shell hook: code and window.
     Shell(u32, isize),
     Clipboard,
@@ -86,6 +88,9 @@ pub fn push(e: Ev) {
             if a == b {
                 q.pop_back();
             }
+        }
+        if matches!(e, Ev::WindowLayout(_)) && q.back() == Some(&e) {
+            return;
         }
         q.push_back(e);
     });
@@ -314,6 +319,99 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
     }
 }
 
+const PREFERENCES: PCWSTR = w!("SmoothLiquidSettings");
+
+// Keep the non-client area native. Windows handles caption dragging, Snap,
+// resizing, the system menu, Alt+Tab and taskbar restore at the current DPI.
+unsafe extern "system" fn prefs_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    unsafe {
+        match m {
+            WM_CLOSE => {
+                push(Ev::WindowClose(id(h)));
+                LRESULT(0)
+            }
+            WM_DPICHANGED if l.0 != 0 => {
+                let r = *(l.0 as *const RECT);
+                let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                push(Ev::WindowLayout(id(h)));
+                LRESULT(0)
+            }
+            WM_GETMINMAXINFO if l.0 != 0 => {
+                let info = &mut *(l.0 as *mut MINMAXINFO);
+                let dpi = GetDpiForWindow(h).max(96) as i32;
+                info.ptMinTrackSize = POINT {
+                    x: (dpi * 602 / 96).min(info.ptMaxTrackSize.x.max(540)),
+                    y: (dpi * 474 / 96).min(info.ptMaxTrackSize.y.max(380)),
+                };
+                LRESULT(0)
+            }
+            WM_SIZE | WM_MOVE | WM_EXITSIZEMOVE => {
+                push(Ev::WindowLayout(id(h)));
+                DefWindowProcW(h, m, w, l)
+            }
+            // Let DefWindowProc route Alt+F4 and the caption controls to us.
+            WM_SYSCOMMAND | WM_MOUSEACTIVATE | WM_SYSKEYDOWN | WM_SYSKEYUP => DefWindowProcW(h, m, w, l),
+            WM_SETCURSOR if l.0 as u16 != HTCLIENT as u16 => DefWindowProcW(h, m, w, l),
+            _ => proc(h, m, w, l),
+        }
+    }
+}
+
+pub fn preferences(m: &smooth_platform::util::Monitor, scale: f32, dark: bool) -> Result<isize> {
+    use crate::views::settings;
+    let r = smooth_platform::wins::work_area(m.id).unwrap_or_else(|| smooth_core::rect(m.x as f32, m.y as f32, m.w as f32, m.h as f32));
+    let width = ((settings::W + 16.) * scale).min(r.w * 0.96);
+    let height = ((settings::H + 40.) * scale).min(r.h * 0.94);
+    unsafe {
+        let hi = GetModuleHandleW(None)?;
+        let h = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP, PREFERENCES, w!("Smooth Liquid"),
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, (r.cx() - width * 0.5).round() as i32, (r.cy() - height * 0.5).round() as i32,
+            width.round() as i32, height.round() as i32, None, None, Some(hi.into()), None)?;
+        style_preferences(id(h), dark);
+        Ok(id(h))
+    }
+}
+
+pub fn style_preferences(h: isize, dark: bool) {
+    use windows::Win32::Graphics::Dwm::*;
+    unsafe {
+        let label = HSTRING::from(format!("{} — {}", smooth_core::i18n::tr("Settings"), smooth_core::APP));
+        let _ = SetWindowTextW(hwnd(h), &label);
+        let mode = BOOL(dark as i32);
+        let _ = DwmSetWindowAttribute(hwnd(h), DWMWA_USE_IMMERSIVE_DARK_MODE, &mode as *const _ as _, 4);
+        if smooth_platform::util::win11() {
+            let yes = BOOL(1);
+            let _ = DwmSetWindowAttribute(hwnd(h), DWMWA_USE_HOSTBACKDROPBRUSH, &yes as *const _ as _, 4);
+        }
+    }
+}
+
+pub fn preferences_frame(h: isize) -> Option<(i32, i32, i32, i32, f32)> {
+    unsafe {
+        let handle = hwnd(h);
+        let mut r = RECT::default();
+        let mut origin = POINT::default();
+        if IsIconic(handle).as_bool() || GetClientRect(handle, &mut r).is_err() || r.right <= 0 || r.bottom <= 0
+            || !ClientToScreen(handle, &mut origin).as_bool() {
+            return None;
+        }
+        let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(handle).max(96);
+        Some((origin.x, origin.y, r.right, r.bottom, dpi as f32 / 96.0))
+    }
+}
+
+pub fn show_preferences(h: isize, activate: bool) {
+    unsafe {
+        if IsIconic(hwnd(h)).as_bool() {
+            let _ = ShowWindow(hwnd(h), SW_RESTORE);
+        } else if !IsWindowVisible(hwnd(h)).as_bool() {
+            let _ = ShowWindow(hwnd(h), SW_SHOWNOACTIVATE);
+        }
+    }
+    if activate { focus(h); }
+}
+
 pub const CLASS: PCWSTR = w!("SmoothLiquidShell");
 const HOST: PCWSTR = w!("SmoothLiquidShellHost");
 
@@ -321,8 +419,8 @@ pub fn register() -> Result<()> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
         IDS.set([RegisterWindowMessageW(w!("SHELLHOOK")), RegisterWindowMessageW(w!("TaskbarCreated")), call_message()]);
-        for name in [CLASS, HOST] {
-            let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: name, hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() };
+        for name in [CLASS, HOST, PREFERENCES] {
+            let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(if name == PREFERENCES { prefs_proc } else { proc }), hInstance: hi.into(), lpszClassName: name, hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() };
             if RegisterClassW(&wc) == 0 {
                 return Err(Error::from_thread());
             }

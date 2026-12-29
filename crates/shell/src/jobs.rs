@@ -43,7 +43,8 @@ pub enum Msg {
     Notes(os::notify::Event),
     Tray(os::tray::Event),
     Windows(os::wins::Change),
-    Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
+    Stats(os::stats::Stats, crate::processes::Sample),
+    Temperature(Option<os::temperature::Reading>),
     Copied(Copied),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
@@ -78,6 +79,8 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels, Pixels)>),
     Desktop(u64, os::desktop::Layers),
     Wallpapers(Vec<String>),
+    Studio(crate::studio::Reply),
+    Movie(os::wallpaper::movie::Status),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
@@ -206,9 +209,9 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
     })
 }
 
-/// Measures the computer when asked: `Some(true)` also lists what takes the most memory, `Some(false)` processor.
-pub fn stats(link: &Link) -> Sender<Option<bool>> {
-    let (tx, rx) = channel::<Option<bool>>();
+/// Coalesce requests. Keep one snapshot for the open widgets and process list.
+pub fn stats(link: &Link) -> Sender<crate::processes::Demand> {
+    let (tx, rx) = channel::<crate::processes::Demand>();
     let link = link.clone();
     thread("stats", move || {
         let mut s = os::stats::Sampler::default();
@@ -217,7 +220,7 @@ pub fn stats(link: &Link) -> Sender<Option<bool>> {
                 top = t;
             }
             let now = s.sample();
-            link.send(Msg::Stats(now, top.map(|m| s.top(if m { 32 } else { 6 }, m))));
+            link.send(Msg::Stats(now, top.sample(&mut s)));
         }
     });
     tx

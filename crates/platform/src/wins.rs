@@ -422,6 +422,38 @@ pub fn move_to(h: isize, l: &Landing) -> bool {
 fn id_of(m: HMONITOR) -> isize {
     m.0 as isize
 }
+/// Physical bounds on the clicked monitor. Do not animate across desktops,
+/// elevated surfaces, protected content or a full-screen application.
+pub fn dock_frame(win: &Win, monitor: isize, restore: bool) -> Option<Rect> {
+    let exe=win.exe.to_ascii_lowercase();
+    if win.pid<=4 || win.pid==std::process::id() || win.monitor!=monitor || exe.is_empty() || listed_game(&exe) || exe.contains("\\steamapps\\common\\") || hung(win.hwnd) {
+        return None;
+    }
+    unsafe {
+        let w=hwnd(win.hwnd);
+        if pid(w)!=win.pid || !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool()!=restore || cloaked(w) || elevated(win.pid) { return None; }
+        let mut affinity=0;
+        if GetWindowDisplayAffinity(w,&mut affinity).is_err() || affinity!=WDA_NONE.0 {return None;}
+        let m=MonitorFromWindow(w,MONITOR_DEFAULTTONULL);
+        if id_of(m)!=monitor {return None;}
+        let mut info=MONITORINFO { cbSize:size_of::<MONITORINFO>() as u32,..Default::default() };
+        if !GetMonitorInfoW(m, &mut info).as_bool() { return None; }
+        let work=from(info.rcWork);
+        let full=from(info.rcMonitor);
+        let q=if restore {
+            let mut p=WINDOWPLACEMENT{length:size_of::<WINDOWPLACEMENT>() as u32,..Default::default()};
+            GetWindowPlacement(w,&mut p).ok()?;
+            if p.flags.contains(WPF_RESTORETOMAXIMIZED){work}
+            else{from(p.rcNormalPosition).offset(work.x-full.x,work.y-full.y)}
+        } else {
+            if fullscreen(win.hwnd).is_some(){return None;}
+            let mut r=RECT::default();
+            DwmGetWindowAttribute(w,DWMWA_EXTENDED_FRAME_BOUNDS,&mut r as *mut _ as _,size_of::<RECT>() as u32).ok()?;
+            from(r)
+        };
+        (q.w>=80. && q.h>=48. && q.w<=full.w+32. && q.h<=full.h+32. && q.cx()>=full.x && q.cx()<full.right() && q.cy()>=full.y && q.cy()<full.bottom()).then_some(q.offset(-full.x,-full.y))
+    }
+}
 pub fn minimize(h: isize) {
     unsafe {
         // A program that runs as administrator does not take this from us, but it does take the command of its own menu.

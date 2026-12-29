@@ -28,6 +28,9 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         Island::Status => 3,
         _ => 2,
     };
+    // Place the status end first when mirrored. Reverse just its movable
+    // neighbours so their on-screen order still follows the saved drag order.
+    if st.cfg.bar.status_left { items.reverse(); }
     items.sort_by_key(|i| zone(i.kind));
     let n = st.tasks_on(ctx.monitor).len();
     loop {
@@ -100,6 +103,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         // Panels grow away from the edge.
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
     };
+    if st.cfg.bar.status_left {
+        for p in &mut placed { p.x = ctx.w - p.x - p.w; }
+        placed.reverse();
+    }
     placed.into_iter().map(place).collect()
 }
 
@@ -154,6 +161,29 @@ mod tests {
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
+    }
+    #[test]
+    fn left_status_keeps_widget_order_and_the_launcher_anchor() {
+        let sh = shared();
+        for width in [1024., 1280., 1920., 3840.] {
+            let (mut ctx, mut st) = screen(width, 1080.);
+            st.cfg.bar.order = vec![Island::Pill, Island::Cpu, Island::Memory, Island::Status, Island::Apps];
+            for edge in [Edge::Top, Edge::Bottom] {
+                st.cfg.bar.edge = edge;
+                for grown in [None, Some((Island::Pill, (460., 530.))), Some((Island::Status, (400., 600.)))] {
+                    st.cfg.bar.status_left = true;
+                    let v = islands(&st, &sh, &mut ctx, grown);
+                    assert!(v.windows(2).all(|p| p[0].1.right() <= p[1].1.x));
+                    assert_eq!(v[0].0, Island::Status);
+                    assert!((v[0].1.x - MARGIN).abs() < 0.1);
+                    assert!(v.last().unwrap().1.right() <= width - MARGIN + 0.5);
+                    if width >= 1920. {
+                        assert_eq!(v.iter().map(|p| p.0).collect::<Vec<_>>(), [Island::Status, Island::Cpu, Island::Memory, Island::Apps, Island::Pill]);
+                        assert!((v[3].1.cx() - width * 0.5).abs() <= 0.51);
+                    }
+                }
+            }
+        }
     }
     #[test]
     fn anchored_dock() {

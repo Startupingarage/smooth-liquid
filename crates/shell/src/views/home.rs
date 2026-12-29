@@ -62,6 +62,7 @@ fn calendar_min_height(st: &State, full: bool) -> f32 {
 }
 
 struct Plan {
+    news: bool,
     media: bool,
     timer: bool,
     grid: super::activity::Grid,
@@ -78,9 +79,11 @@ fn plan(st: &State, max: f32) -> Plan {
     let timer = st.cfg.home.timer && room >= 62.;
     let media = st.cfg.home.media && st.track.is_some() && room >= 126. + if timer { 62. } else { 0. };
     let top = base + if media { 126. } else { 0. } + if timer { 62. } else { 0. };
+    let news = super::news::visible(st) && max - top - min_list - min_cards >= super::news::HEIGHT;
+    let top = top + if news { super::news::HEIGHT } else { 0. };
     let grid = super::activity::Grid::fit(count, max - top - min_list - 10.);
     let height = top + if count > 0 { grid.height() + 10. } else { 0. } + if tabs { LIST } else { 0. };
-    Plan { media, timer, grid, height: height.min(max) }
+    Plan { news, media, timer, grid, height: height.min(max) }
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
@@ -116,6 +119,10 @@ pub fn draw(ui: &mut Ui) {
     if plan.timer {
         timer(ui, a.cut_top(52.0));
         a.cut_top(10.0);
+    }
+    if plan.news {
+        super::news::card(ui, a.cut_top(super::news::HEIGHT - 10.), true);
+        a.cut_top(10.);
     }
     if plan.grid.height() > 0. {
         let area = a.cut_bottom(plan.grid.height());

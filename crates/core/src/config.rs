@@ -57,6 +57,13 @@ impl Config {
         GlassMix { glass: self.look.glass, edge_lens: self.look.edge_lens, tint: self.look.tint, file_glass: self.modules.file_glass }
     }
 
+    /// Preview the saved manual mix without applying or mutating it.
+    pub fn glass_sample(&self, preset: GlassPreset) -> (Glass, f32, bool) {
+        let custom = if self.look.glass_preset == GlassPreset::Custom { None } else { self.look.custom_glass };
+        let m = preset.mix().or(custom).unwrap_or_else(|| self.glass_mix());
+        (m.glass, m.tint, m.edge_lens)
+    }
+
     pub fn set_glass_preset(&mut self, preset: GlassPreset) {
         if self.look.glass_preset == preset {
             return;
@@ -109,6 +116,7 @@ choice!(
 choice!(Glass { Live, Wallpaper, Widgets, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
+choice!(WindowMotion { System, Smooth, ToIcon });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
@@ -204,6 +212,7 @@ pub struct General {
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
+    pub dismissed_news: String,
     /// Ask GitHub for new versions.
     pub updates: bool,
     /// Legacy profiles without this flag keep their check-only behavior.
@@ -227,8 +236,14 @@ pub struct Look {
     pub tint: f32,
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
+    /// Optional RGB for solid panels only.
+    pub panel_color: String,
+    /// Opt-in muted local movie. No player is started for the default profile.
+    pub live_path: String,
+    pub live_monitor: String,
     pub font: String,
     pub style: MotionStyle,
+    pub windows: WindowMotion,
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
@@ -238,6 +253,8 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// Put clock, language and status indicators on the left as one group.
+    pub status_left: bool,
     pub snap: SnapMode,
     /// Only explicit choices. An unrecognised display starts with all layouts.
     pub snap_layouts: BTreeMap<String, SnapLayout>,
@@ -262,6 +279,7 @@ pub struct Bar {
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
+    pub cpu_temperature: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -382,6 +400,7 @@ impl Default for General {
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
+            dismissed_news: String::new(),
             updates: false,
             auto_install_updates: false,
             diagnostics: true,
@@ -399,8 +418,12 @@ impl Default for Look {
             request_borderless: true,
             tint: 0.32,
             accent: String::new(),
+            panel_color: String::new(),
+            live_path: String::new(),
+            live_monitor: String::new(),
             font: String::new(),
             style: MotionStyle::Springy,
+            windows: WindowMotion::System,
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
@@ -475,6 +498,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            status_left: false,
             snap: SnapMode::Top,
             snap_layouts: BTreeMap::new(),
             order: vec![Pill, Memory, Cpu, Tray, Ai, Status, Apps],
@@ -491,6 +515,7 @@ impl Default for Bar {
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
+            cpu_temperature: false,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
@@ -628,6 +653,9 @@ impl Config {
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
+        }
+        if Color::parse(&self.look.panel_color).is_none() {
+            self.look.panel_color.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);

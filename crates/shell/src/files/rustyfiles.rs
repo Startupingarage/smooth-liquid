@@ -311,6 +311,8 @@ fn launch(exe: &Path, profile: &Path, target: &Manager) -> Outcome<Command> {
         .env("RUSTYFILES_LOOK_INSTANCE", &name)
         .env("RUSTYFILES_NO_DOCK", "1")
         .env("RUSTYFILES_NO_INDEX", "1")
+        // The pinned GPUI fork can present a complete first frame before ShowWindow.
+        .env("GPUI_SHOW_AT_CREATION", "0")
         .env_remove("RUSTYFILES_MULTI_INSTANCE")
         .env_remove("RUSTYFILES_STATE_API")
         .env_remove("RUSTYFILES_AFTER_EXIT")
@@ -551,6 +553,7 @@ sort = "size"
         assert_eq!(env(&cmd, "RUSTYFILES_CONFIG_DIR").unwrap(), profile.as_os_str());
         assert_eq!(env(&cmd, "RUSTYFILES_NO_DOCK").unwrap(), "1");
         assert_eq!(env(&cmd, "RUSTYFILES_NO_INDEX").unwrap(), "1");
+        assert_eq!(env(&cmd, "GPUI_SHOW_AT_CREATION").unwrap(), "0");
         let select = launch(exe, Path::new(r"C:\Other"), &Manager::Select(path.to_owned())).unwrap();
         assert_ne!(env(&cmd, "RUSTYFILES_INSTANCE"), env(&select, "RUSTYFILES_INSTANCE"));
         assert_eq!(select.get_args().collect::<Vec<_>>(), [std::ffi::OsStr::new("--select"), path.as_os_str()]);

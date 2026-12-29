@@ -95,7 +95,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
             top(ui, a, true);
         }
         Island::Cpu => {
-            performance_title(ui, &mut a, tr("Processor"), "");
+            let thermal = st.processes.fresh().map_or_else(String::new, |r| format!("{} · {:.0} °C", r.name, r.celsius));
+            performance_title(ui, &mut a, tr("Processor"), &thermal);
             let mut r = a.cut_top(80.0);
             a.cut_top(12.0);
             ui.card(r);
@@ -201,7 +202,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             a.cut_top(4.0);
             let foot = a.cut_bottom(34.0);
             a.cut_bottom(10.0);
-            ui.button(foot, None, tr("Personalisation"), Kind::Normal, Act::Url("ms-settings:personalization-background".into()));
+            ui.button(foot, Some(g::PICTURE), tr("Choose and crop"), Kind::Normal, Act::Open(What::Settings(Page::Wall)));
             ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 88.0));
         }
         Island::Apps => {
@@ -306,7 +307,7 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
 }
 
 /// Small loads with a digit after the point, or everything would be 0%.
-fn share(v: f32) -> String {
+pub(super) fn share(v: f32) -> String {
     let p = v * 100.0;
     let s = if p < 9.95 { format!("{p:.1}%") } else { format!("{p:.0}%") };
     if smooth_core::i18n::polish() || smooth_core::i18n::russian() {
@@ -317,7 +318,11 @@ fn share(v: f32) -> String {
 }
 fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
     let (st, c) = (ui.st, ui.c);
-    ui.text(if memory { tr("Takes the most memory") } else { tr("Works the hardest") }, a.cut_top(28.0), 12.5, 600, c.dim);
+    let mut head = a.cut_top(28.0);
+    let list = head.cut_right(102.0);
+    let order = if memory { crate::processes::Sort::Ram } else { crate::processes::Sort::Cpu };
+    ui.button(list, None, tr("Processes"), Kind::Normal, Act::Processes(crate::processes::Action::Open(order)));
+    ui.text(if memory { tr("Takes the most memory") } else { tr("Works the hardest") }, head, 12.5, 600, c.dim);
     a.cut_top(6.0);
     if !memory && st.top.is_empty() {
         ui.text(tr("Measuring CPU usage…"), a.cut_top(38.0), 13., 400, c.dim);

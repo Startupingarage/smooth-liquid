@@ -139,6 +139,7 @@ pub enum Drawn {
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
+    Symbol(char, Color),
     Folder,
     /// The mark of Start.
     Mark,
@@ -149,6 +150,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
+            (Drawn::Symbol(g, a), Drawn::Symbol(h, b)) => g == h && a == b,
             (Drawn::Folder, Drawn::Folder) => true,
             (Drawn::Mark, Drawn::Mark) => true,
             _ => false,
@@ -397,6 +399,7 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Symbol(glyph, color) => p.icon(*glyph, r, r.h * 0.78, *color),
         Drawn::Folder => crate::views::files::mark(p, c, r),
         // Four drops around a point.
         Drawn::Mark => {

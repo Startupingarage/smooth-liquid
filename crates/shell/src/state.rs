@@ -79,7 +79,9 @@ pub enum Menu {
 pub enum Page {
     General,
     Look,
+    Wall,
     Bar,
+    Processes,
     Modules,
     Home,
     Search,
@@ -93,8 +95,8 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 14] =
-        [Page::General, Page::Look, Page::Bar, Page::Modules, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::Diagnostics, Page::Updates, Page::About];
+    pub const ALL: [Page; 16] =
+        [Page::General, Page::Look, Page::Wall, Page::Bar, Page::Modules, Page::Processes, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::Diagnostics, Page::Updates, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -120,6 +122,9 @@ pub enum Field {
     Limits,
     Name,
     Font,
+    Hex,
+    PicturePath,
+    Process,
     Filter,
     /// The search in what was copied.
     Clips,
@@ -132,6 +137,8 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    Value,
+    Frame(crate::studio::Axis),
     IconSize,
 }
 
@@ -153,6 +160,9 @@ pub enum Act {
     None,
     Open(What),
     Files(crate::files::Action),
+    Color(crate::palette::Action),
+    Processes(crate::processes::Action),
+    News(crate::views::news::Action),
     Review(crate::mem_review::Action),
     Toggle(What),
     Close,
@@ -219,6 +229,7 @@ pub enum Act {
     Tray(usize),
     TrayMenu(usize),
     Wallpaper(String),
+    Studio(crate::studio::Action),
     ScreenDay(i64),
     Url(String),
     Reveal(String),
@@ -291,6 +302,7 @@ pub struct Update {
     /// The newest one, which may be the one that is running.
     pub release: Option<Release>,
     pub stage: Stage,
+    pub story: usize,
     /// When GitHub answered last, in local time.
     pub looked: Option<i64>,
 }
@@ -352,6 +364,7 @@ pub enum Pill {
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
+    pub material: &'static str,
     pub pal: Palette,
     /// Taken from the wallpaper.
     pub accent: Color,
@@ -398,6 +411,7 @@ pub struct State {
     pub cpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
+    pub processes: crate::processes::Tasks,
     pub review: crate::mem_review::Review,
 
     pub notes: Vec<os::notify::Note>,
@@ -424,6 +438,8 @@ pub struct State {
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
+    pub studio: crate::studio::Browser,
+    pub live: crate::studio::Live,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
 
@@ -433,6 +449,7 @@ pub struct State {
     pub calendar_month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
+    pub color_picker: Option<crate::palette::Picker>,
     pub files: crate::files::Drawer,
     pub results: Vec<Hit>,
     /// What the list of copied things shows, and which part of them.
@@ -458,6 +475,7 @@ impl State {
             pal: Palette::new(true, accent, cfg.look.tint),
             cfg,
             look,
+            material: "",
             accent,
             now,
             windows_snap_bar: os::wins::windows_snap_bar_enabled(),
@@ -497,6 +515,7 @@ impl State {
             cpu: Default::default(),
             traffic: Default::default(),
             top: vec![],
+            processes: Default::default(),
             review: Default::default(),
             notes: vec![],
             notes_denied: false,
@@ -519,12 +538,15 @@ impl State {
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
+            studio: Default::default(),
+            live: Default::default(),
             recent: vec![],
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
             calendar_month: true,
             drafts: Default::default(),
+            color_picker: None,
             field: None,
             files: Default::default(),
             results: vec![],

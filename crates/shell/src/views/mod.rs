@@ -6,6 +6,7 @@ pub mod clips;
 pub mod files;
 pub mod home;
 pub mod menu;
+pub mod news;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -110,6 +111,7 @@ pub fn topics(w: &What) -> u32 {
         What::Menu(_) => VIEW,
         What::Zones => ZONES,
         What::Tip(_) => 0,
+        What::Settings(Page::Processes) => VIEW | EDIT | STATS | APPS,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }
 }
@@ -161,6 +163,7 @@ pub fn key(st: &State, w: &What) -> Key {
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).trim().is_empty()), start::expanded(st).to_string()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
+        What::Settings(Page::Wall) => ("settings".into(), format!("wall-{}", st.studio.serial)),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         w => (format!("{w:?}"), String::new()),
     };
@@ -341,7 +344,21 @@ mod tests {
                 assert!(spots(&gfx, &local, ctx, &popup).iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Visit(_)))));
                 {
                     use smooth_core::config::GlassPreset;
-                    let presets = spots(&gfx, &local, ctx, &What::Settings(Page::Look));
+                    use crate::palette::{Action, Picker, Target};
+                    let look = What::Settings(Page::Look);
+                    let top = spots(&gfx, &local, ctx, &look);
+                    assert!(top.iter().any(|s| matches!(s.act, Act::Color(Action::Open(Target::Accent)))));
+                    let chips = top.iter().filter(|s| matches!(s.act, Act::Color(Action::Preset(_)))).count();
+                    assert_eq!(chips,20);
+                    local.color_picker=Some(Picker::new(Target::Accent,local.pal.accent));
+                    let mut controls=spots_at(&gfx,&local,ctx,&look,Some(130.));
+                    controls.extend(spots_at(&gfx,&local,ctx,&look,Some(300.)));
+                    controls.extend(spots_at(&gfx,&local,ctx,&look,Some(425.)));
+                    assert!(controls.iter().any(|s| matches!(s.act, Act::Color(Action::Wheel))));
+                    assert!(controls.iter().any(|s| matches!(s.act, Act::Color(Action::Apply))));
+                    local.color_picker=None;
+                    // The accent and its two rows now precede the material controls.
+                    let presets = spots_at(&gfx, &local, ctx, &look, Some(if w<500. {194.} else {128.}));
                     let cards: Vec<_> = presets.iter().filter(|s| s.detail == tr("Glass presets")).collect();
                     assert_eq!(cards.len(), 4);
                     assert_eq!(cards.iter().filter(|s| matches!(s.role, Role::Radio(true))).count(), 1);
@@ -353,6 +370,48 @@ mod tests {
                         cfg.repair();
                         assert_eq!(cfg.look.glass_preset, choice);
                     }
+                }
+                {
+                    use crate::studio::{Action, Photo};
+                    use smooth_platform::wallpaper::{movie, studio::Target};
+                    let page = What::Settings(Page::Wall);
+                    let all = |state: &State| {
+                        [0., 137., 284., 453., 587., f32::MAX].into_iter().flat_map(|offset| spots_at(&gfx, state, ctx, &page, Some(offset))).collect::<Vec<_>>()
+                    };
+                    assert!(all(&local).iter().any(|s| matches!(s.act, Act::Studio(Action::Go))));
+                    local.studio.monitors = vec![smooth_platform::util::Monitor { id: 1, name: "test".into(), x:0, y:0, w:1920, h:1080, scale:1., primary:true }];
+                    local.studio.photo = Some(Photo {path:"image.png".into(), image: smooth_compose::Bitmap::new(192, 108, vec![120; 192*108*4]), size:(192,108)});
+                    let edit = all(&local);
+                    assert!(edit.iter().any(|s| matches!(s.act, Act::Studio(Action::Apply(Target::Desktop)))));
+                    assert!(edit.iter().any(|s| matches!(s.act, Act::Studio(Action::Apply(Target::Lock)))));
+                    local.studio.photo=None;
+                    local.studio.video=Some("test.mp4".into());
+                    local.live.status=Some(movie::State::Failed);
+                    let motion = all(&local);
+                    assert!(motion.iter().any(|s| matches!(s.act, Act::Studio(Action::Play))));
+                    assert!(motion.iter().any(|s| matches!(s.act, Act::Studio(Action::Retry))));
+                    assert!(motion.iter().any(|s| matches!(s.act, Act::Studio(Action::Stop))));
+                    local.studio.reset();
+                    local.live.status=None;
+                }
+                {
+                    use crate::processes::{Action, Sort, PAGE};
+                    use smooth_platform::stats::{Instance, Process};
+                    for (widget, sort) in [(Island::Cpu, Sort::Cpu), (Island::Memory, Sort::Ram)] {
+                        let top = spots(&gfx, &local, ctx, &What::Widget(widget));
+                        assert!(top.iter().any(|s| matches!(s.act,Act::Processes(Action::Open(k)) if k == sort)));
+                        assert!(top.iter().any(|s| matches!(&s.act,Act::Url(e) if e == "taskmgr.exe")));
+                    }
+                    let page = What::Settings(Page::Processes);
+                    local.processes.receive((10..34).map(|pid|Instance {pid, created:pid as u64, process:Process { exe:format!(r"X:\Tools\Test{pid}.exe"),cpu:0.123,memory:4096 * 4096 }, measured:true }).collect());
+                    let collect = |state: &State| [0.,145.,345.,460.,f32::MAX].into_iter().flat_map(|x|spots_at(&gfx,state,ctx,&page,Some(x))).collect::<Vec<_>>();
+                    let all = collect(&local);
+                    assert!(all.iter().any(|s|matches!(s.act,Act::Processes(Action::Page(PAGE)))));
+                    assert!(all.iter().any(|s|matches!(s.act,Act::Processes(Action::Select(_)))));
+                    local.processes.selected = Some((10,10));
+                    let picked=collect(&local);
+                    assert!(picked.iter().any(|s|matches!(s.act,Act::Processes(Action::Reveal((10,10))))));
+                    assert!(!picked.iter().any(|s|matches!(s.act,Act::EndProcess(_) | Act::Processes(Action::Close(..)))));
                 }
                 {
                     use crate::diagnostics::{Action, Export, Period};
@@ -659,6 +718,17 @@ mod tests {
             let Act::Set(f) = &item.act else { panic!("no zone action") };
             f(&mut st.cfg);
         };
+        change(&mut st, tr("Left"), tr("Status indicators"));
+        assert!(st.cfg.bar.status_left);
+        change(&mut st, tr("Right"), tr("Status indicators"));
+        assert!(!st.cfg.bar.status_left);
+        for (id, label) in [(bar::START, tr("Start")), (bar::FILES, "RustyFiles")] {
+            change(&mut st, tr("Monochrome"), label);
+            assert_eq!(st.cfg.bar.icons[id], bar::MONO);
+            assert!(matches!(bar::launcher(&st, id, bar::MONO), crate::ui::Drawn::Symbol(_, x) if x == st.pal.text));
+            assert!(rows.iter().any(|s| matches!(&s.act,Act::ChooseIcon(k) if k == id)));
+            assert!(rows.iter().any(|s| matches!(&s.act,Act::ResetIcon(k) if k == id)));
+        }
         change(&mut st, snap::name(SnapLayout::Main), "1920 × 1080");
         change(&mut st, snap::name(SnapLayout::Thirds), "1200 × 1920");
         assert_eq!(st.cfg.bar.snap_layouts["wide"], SnapLayout::Main);

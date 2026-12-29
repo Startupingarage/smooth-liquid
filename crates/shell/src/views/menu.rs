@@ -95,6 +95,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
+                {
+                    use smooth_core::config::Edge;
+                    let top = st.cfg.bar.edge == Edge::Top;
+                    i(if top { g::DOWN } else { g::UP }, if top { tr("Move bar to bottom") } else { tr("Move bar to top") },
+                      Act::Set(std::rc::Rc::new(move |c| c.bar.edge = if top { Edge::Bottom } else { Edge::Top })))
+                },
                 i(
                     if st.cfg.bar.hide_in_browser { g::PIN } else { g::HIDE },
                     if st.cfg.bar.hide_in_browser { tr("Turn off browser auto-hide") } else { tr("Auto-hide in maximised browsers") },

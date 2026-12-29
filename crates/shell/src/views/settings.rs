@@ -14,6 +14,8 @@ use std::rc::Rc;
 
 pub const W: f32 = 880.0;
 pub const H: f32 = 620.0;
+mod studio;
+mod processes;
 const NAV: f32 = 216.0;
 const ROW_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 14.0;
@@ -22,6 +24,8 @@ fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
+        Page::Wall => (g::PICTURE, tr("Wallpaper")),
+        Page::Processes => (g::SPEED, tr("Processes")),
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Modules => (g::FOLDER, tr("Modules")),
         Page::Home => (g::HOME, tr("Home panel")),
@@ -76,7 +80,9 @@ pub fn draw(ui: &mut Ui, p: Page) {
     ui.p.fill(rect(a.x, a.y + 16.0, 1.0, a.h - 32.0), 0.0, c.line);
     let mut a = a.inset(if rail { 14. } else { 26. }, 16.0);
     let mut head = a.cut_top(42.0);
-    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
+    if ui.ctx.monitor != crate::overlay::PREFERENCES {
+        ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
+    }
     ui.text(page(p).1, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
@@ -231,6 +237,7 @@ fn modules(l: &mut List) {
         l.toggle(tr("Default for local folders"), tr("Open local folders in RustyFiles while Liquid is running. Special folders stay in Windows."), cfg.modules.folders, |c| c.modules.folders ^= true);
     }
     l.section(tr("Home modules"));
+    l.note(tr("Open the greeting on the bar to see enabled modules below your notifications."));
     let flags = &cfg.modules.activity;
     module_option(l, g::DISK, tr("Disk activity"), tr("rtop · Read, write, latency and queue while visible"), flags.rtop, |c| c.modules.activity.rtop ^= true);
     module_option(l, g::PLAY, "Steam", tr("steamlocate · Libraries, updates and space for downloads"), flags.steamlocate, |c| c.modules.activity.steamlocate ^= true);
@@ -305,6 +312,51 @@ fn module_option(l: &mut List, glyph: char, name: &str, sub: &str, on: bool, set
     if let Some(s) = l.ui.out.spots.last_mut() {
         s.detail = sub.into();
     }
+}
+
+fn launchers(l: &mut List) {
+    use super::bar::{launcher, FILES, LINE, MONO, START};
+    let c = l.ui.c;
+    for (id, name) in [(START, tr("Start")), (FILES, "RustyFiles")] {
+        let compact = l.a.w < 360.0;
+        let mut r = l.a.cut_top(if compact { 85.0 } else { 58.0 }).inset(0., 3.);
+        if l.dry { continue; }
+        l.ui.p.fill(r, ROW_RADIUS, c.card);
+        r = r.inset(12., 0.);
+        let label = if compact { r.cut_top(30.) } else { r.cut_left(100.) };
+        l.ui.text(name, label, 13.5, 500, c.text);
+        let width = r.w.min(226.);
+        let buttons = r.cut_right(width).columns(4, 4.);
+        let stored = l.ui.st.cfg.bar.icons.get(id).map_or("", String::as_str);
+        let custom = !matches!(stored, "" | LINE | MONO);
+        for (i, (choice, title)) in [("", tr("Original icon")), (LINE, tr("Outline")), (MONO, tr("Monochrome")), (stored, tr("Choose a picture"))].into_iter().enumerate() {
+            let from_file = i == 3;
+            let on = if from_file { custom } else { stored == choice };
+            let slot = buttons[i].inset(0., 5.);
+            if on {
+                l.ui.p.fill(slot, 10., c.track);
+                l.ui.p.stroke(slot, 10., 1., c.accent);
+            }
+            if from_file && !custom {
+                l.ui.p.icon(g::PICTURE, slot, 18., c.dim);
+            } else {
+                draw_sprite(l.ui.p, &c, &launcher(l.ui.st, id, choice), slot.center(26., 26.));
+            }
+            let act = if from_file {
+                Act::ChooseIcon(id.into())
+            } else if choice.is_empty() {
+                Act::ResetIcon(id.into())
+            } else {
+                let key = choice.to_string();
+                Act::Set(Rc::new(move |cfg| { cfg.bar.icons.insert(id.into(), key.clone()); }))
+            };
+            let spot = l.ui.spot(slot, title, 10., act);
+            spot.detail = name.into();
+            spot.role = Role::Radio(on);
+            spot.tip = Some(title.into());
+        }
+    }
+    l.note(tr("Choose an icon or load a picture. The first button restores the original."));
 }
 
 fn zones(l: &mut List) {
@@ -399,29 +451,27 @@ fn glass_presets(l: &mut List) {
         }
         let x = r.cx();
         let y = r.y + 26.;
-        if kind == Custom {
-            for (dy, dx) in [(-8., -6.), (0., 7.), (8., -2.)] {
-                p.fill(rect(x - 15., y + dy - 1., 30., 2.), 1., c.dim.alpha(0.65));
-                p.circle(x + dx, y + dy, 3.5, c.accent);
-            }
-        } else {
-            // Keep the same silhouette and vary occlusion and edge light.
-            p.circle(x - 10., y - 5., 10., c.accent);
-            let tile = rect(x - 13., y - 8., 33., 21.);
-            let opacity = match kind {
-                Economy => 1.,
-                Frosted => 0.80,
-                _ => 0.32,
-            };
-            p.fill(tile, 6., c.solid.mix(c.text, 0.22).alpha(opacity));
-            p.stroke(tile, 6., 1., c.text.alpha(if kind == Liquid { 0.72 } else { 0.34 }));
-            if kind == Liquid {
-                p.fill(rect(tile.x + 5., tile.y + 3., 13., 1.5), 0.75, c.text.alpha(0.8));
-            }
+        let (mode, tint, lens) = l.ui.st.cfg.glass_sample(kind);
+        // Same motif for every option, including the last manual mix.
+        p.circle(x - 10., y - 5., 10., c.accent);
+        let tile = rect(x - 13., y - 8., 33., 21.);
+        let opacity = match mode {
+            Glass::Solid => 1.,
+            Glass::Live => (tint + 0.21).min(0.94),
+            _ => tint.clamp(0.25, 0.92),
+        };
+        let edge = lens && matches!(mode, Glass::Wallpaper | Glass::Widgets);
+        p.fill(tile, 6., c.solid.mix(c.text, 0.22).alpha(opacity));
+        p.stroke(tile, 6., 1., c.text.alpha(if edge { 0.72 } else { 0.34 }));
+        if edge {
+            p.fill(rect(tile.x + 5., tile.y + 3., 13., 1.5), 0.75, c.text.alpha(0.8));
         }
         l.ui.center(title, rect(r.x + 3., r.y + 44., r.w - 6., 20.), 12.5, if active { 600 } else { 400 }, c.text);
     }
-    l.note(if !l.ui.st.look.transparency { tr("Glass effects are off in Windows") } else { hint });
+    l.note(hint);
+    if !l.ui.st.material.is_empty() {
+        l.note(&format!("{} · {}", tr("Main display"), l.ui.st.material));
+    }
 }
 
 fn tint(l: &mut List) {
@@ -531,7 +581,10 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
             l.toggle(tr("Step aside for games"), tr("Hides everything and lets go of the keyboard while a game is full screen"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
         }
+        Page::Wall => studio::draw(l),
+        Page::Processes => processes::draw(l),
         Page::Look => {
+            accent(l);
             glass_presets(l);
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             let host = smooth_platform::util::win11();
@@ -557,10 +610,21 @@ fn rows(l: &mut List, p: Page) {
                     c.look.request_borderless ^= true
                 });
             }
-            tint(l);
-            accent(l);
-            l.button(tr("Wallpaper"), tr("Choose a picture for the Windows desktop"), tr("Choose"), Act::Open(What::Widget(Island::Wallpaper)));
+            if cfg.look.glass == Glass::Solid || !st.look.transparency {
+                solid_color(l);
+            } else {
+                tint(l);
+            }
+            l.button(tr("Wallpaper"), tr("Choose a picture for the Windows desktop"), tr("Choose"), Act::Open(What::Settings(Page::Wall)));
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
+            l.section(tr("Minimize and restore"));
+            let options = l.a.cut_top(42.).inset(0., 3.);
+            if !l.dry {
+                let set = |kind| Act::Set(Rc::new(move |cfg| cfg.look.windows = kind));
+                l.ui.segments(options, &[(tr("System motion"), WindowMotion::System), (tr("Smooth motion"), WindowMotion::Smooth), (tr("To icon"), WindowMotion::ToIcon)]
+                    .map(|(name, kind)| (name.to_string(), cfg.look.windows == kind, set(kind))));
+            }
+            l.note(tr("For clicks on the Liquid bar. Games and protected windows keep the system effect. Closing an app is unchanged."));
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, (if smooth_core::i18n::russian() {"Умеренно"} else {tr("Normal")}) => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
@@ -571,9 +635,12 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Bar => {
-            zones(l);
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.pick(tr("Status indicators"), tr("Clock, language and widgets"), picks!(cfg.bar.status_left, bar.status_left; tr("Left") => true, tr("Right") => false));
+            l.section(tr("Launcher icons"));
+            launchers(l);
+            zones(l);
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(
@@ -684,11 +751,13 @@ fn rows(l: &mut List, p: Page) {
                 cfg.general.clips_key,
                 |c| c.general.clips_key ^= true,
             );
+            l.note(tr("These keys work while Liquid is running. Win+E is configured under Modules."));
             l.section(tr("All shortcuts"));
             for (k, t) in [
                 ("Win", tr("Start and search")),
                 ("Win + 1…9", tr("Open or switch to an app on the bar")),
                 ("Win + Shift + 1…9", tr("New window of that app")),
+                ("Win + E", tr("File manager")),
                 ("Win + A", tr("Quick settings")),
                 ("Win + B", tr("Apps in the background")),
                 ("Win + V", tr("What you copied")),
@@ -706,6 +775,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
         }
         Page::Ai => {
+            l.note(tr("This indicator shows the remaining usage allowance for your AI tools. It cannot change your subscription."));
             l.section(tr("Where the numbers come from"));
             match st.found.t3 {
                 Some(_) if !cfg.ai.t3 => l.toggle("T3 Code", tr("Off"), false, |c| c.ai.t3 = true),
@@ -801,6 +871,8 @@ fn rows(l: &mut List, p: Page) {
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::Updates => {
+            let story = l.a.cut_top(super::news::HEIGHT).inset(0., 4.);
+            if !l.dry { super::news::card(l.ui, story, false); }
             let g = &cfg.general;
             let u = &st.update;
             let title = format!("{} {}", smooth_core::APP, Version::own());
@@ -837,6 +909,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(smooth_core::APP);
             l.button(&format!("{} {}", tr("Version"), Version::own()), "", tr("Updates"), Act::Open(What::Settings(Page::Updates)));
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
+            l.button(tr("Uninstall Smooth Liquid"), tr("Find Smooth Liquid in Windows apps. You can keep your profile during removal."), tr("Installed apps"), Act::Url("ms-settings:appsfeatures".into()));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
     }
@@ -846,56 +919,134 @@ fn rows(l: &mut List, p: Page) {
 const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "used": 40, "of": 200, "resets_at": "2027-02-01", "minutes": 43200}]}"#;
 
 fn accent(l: &mut List) {
+    use crate::palette::{Action, Target, SWATCHES};
+    use smooth_core::color::{rgb,Color};
     let st = l.ui.st;
-    let cur = st.cfg.look.accent.clone();
+    let cur = st.cfg.look.accent.as_str();
     let c = l.ui.c;
-    let choices = ["", "windows", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
-    let sub = tr("Automatic follows the wallpaper");
-    let available = l.a.w - 2. * ROW_PAD;
-    let cols = if available < 310. { 5 } else { 10 };
-    let grid = if available < 455. {
-        // At high DPI a fixed row of ten circles can start outside the view.
-        let lines = l.ui.p.shared().measure(sub, 12., 400, Some(available)).1;
-        let height = 32. * (choices.len() / cols) as f32;
-        let row = l.a.cut_top(lines + height + 52.).inset(0., 3.);
-        if l.dry {
-            return;
-        }
-        l.ui.p.fill(row, ROW_RADIUS, c.card);
-        let mut content = row.inset(ROW_PAD, 8.);
-        l.ui.text(tr("Accent"), content.cut_top(20.), 13.5, 400, c.text);
-        l.ui.para(sub, content.cut_top(lines + 2.), 12., c.dim);
-        content.cut_top(6.);
-        content.cut_top(height)
-    } else {
-        let Some(q) = l.row(tr("Accent"), sub, 321.) else { return };
-        rect(q.right() - 310., q.cy() - 16., 310., 32.)
-    };
-    let step = grid.w / cols as f32;
-    for (i, hex) in choices.iter().enumerate() {
-        let cell = rect(grid.x + (i % cols) as f32 * step, grid.y + (i / cols) as f32 * 32., step, 32.);
-        let r = cell.center(26., 26.);
-        let letter = match *hex {
-            "" => "A",
-            "windows" => "W",
-            _ => "",
-        };
-        let own = st.look.accent.filter(|_| *hex == "windows").map(|c| smooth_core::color::readable(smooth_core::color::rgb(c)));
-        let col = own.or(smooth_core::color::Color::parse(hex)).unwrap_or(st.accent);
-        l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
-        if !letter.is_empty() {
-            l.ui.center(letter, r, 11.0, 600, smooth_core::color::rgb(0x101014));
-        }
-        if *hex == cur {
-            l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
-        }
-        let v = hex.to_string();
-        let name = match *hex {
+    let cols = if l.a.w < 324. { 5 } else { 10 };
+    let area = l.a.cut_top(62. + 33. * (SWATCHES.len() / cols) as f32).inset(0., 3.);
+    if !l.dry {
+        l.ui.card(area);
+        let mut r = area.inset(ROW_PAD, 8.);
+        let mut header = r.cut_top(36.);
+        let custom = header.cut_right(36.).center(32., 32.);
+        l.ui.p.fill(custom, 10., c.track);
+        let spot = l.ui.icon_button(custom, g::ADD, tr("Custom color"), Act::Color(Action::Open(Target::Accent)));
+        spot.tip = Some(tr("Custom color").into());
+        let label = match cur {
             "" => tr("Automatic"),
             "windows" => tr("As in Windows"),
-            _ => hex,
+            v => v,
         };
-        l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
+        let w = (l.ui.p.measure(label, 12., 500)+34.).min(header.w*0.57);
+        let mut right = header.cut_right(w);
+        right.cut_right(9.);
+        let dot = right.cut_left(18.);
+        let raw = Color::parse(cur).unwrap_or(c.accent);
+        l.ui.p.circle(dot.cx(),dot.cy(),6.,raw);
+        l.ui.right(label,right,12.,500,c.dim);
+        l.ui.text(tr("Accent"),header,14.,600,c.text);
+        r.cut_top(4.);
+        let step = r.w / cols as f32;
+        for (i,hex) in SWATCHES.into_iter().enumerate() {
+            let cell = rect(r.x + (i % cols) as f32 * step,r.y + (i / cols) as f32 * 33.,step,33.);
+            let radius = (step*0.5-5.).clamp(7.,11.);
+            let (col,letter,name) = match hex {
+                "" => (st.accent,"A",tr("Automatic follows the wallpaper")),
+                "windows" => (st.look.accent.map(rgb).unwrap_or(st.accent),"W",tr("As in Windows")),
+                _ => (Color::parse(hex).unwrap(),"",hex)
+            };
+            let on = hex.eq_ignore_ascii_case(cur);
+            let hit=cell.center(step.min(32.),32.);
+            if on {
+                l.ui.p.ring(cell.cx(),cell.cy(),radius+3.,1.7,1.,c.text,c.text);
+            }
+            l.ui.p.circle(cell.cx(),cell.cy(),radius+0.7,c.text.alpha(0.25));
+            l.ui.p.circle(cell.cx(),cell.cy(),radius,col);
+            if !letter.is_empty() {
+                l.ui.center(letter,hit,11.,600,if col.luminance()>0.18 {Color::BLACK} else {Color::WHITE});
+            }
+            let s = l.ui.spot(hit,name,16.,Act::Color(Action::Preset(hex)));
+            s.role=Role::Radio(on);
+            s.tip=Some(name.into());
+        }
+    }
+    picker(l,Target::Accent);
+}
+fn solid_color(l:&mut List) {
+    use crate::palette::{Action,Target};
+    let c=l.ui.c;
+    let q=l.row(tr("Panel color"),tr("Used on solid surfaces. Contrast adjusts automatically."),106.);
+    if let Some(mut q)=q {
+        let r=q.cut_right(106.).center(106.,32.);
+        l.ui.p.fill(r,10.,c.track);
+        let dot=rect(r.x+6.,r.y+6.,20.,20.);
+        l.ui.p.fill(dot,7.,c.solid);
+        l.ui.p.stroke(dot,7.,1.,c.text.alpha(0.28));
+        l.ui.center(&c.solid.hex(),rect(r.x+28.,r.y,74.,r.h),12.,500,c.text);
+        l.ui.spot(r,tr("Panel color"),10.,Act::Color(Action::Open(Target::Panel)));
+    }
+    if !l.ui.st.cfg.look.panel_color.is_empty(){
+        l.button(tr("Panel color"),"",tr("Reset"),Act::Color(Action::ResetPanel));
+    }
+    picker(l,Target::Panel);
+}
+
+fn picker(l:&mut List,target:crate::palette::Target){
+    use crate::palette::Action;
+    use smooth_core::color::Color;
+    let Some(p) = l.ui.st.color_picker.as_ref().filter(|p|p.target==target) else{return};
+    let narrow=l.a.w<390.;
+    let area=l.a.cut_top(if narrow{374.}else{216.}).inset(0.,3.);
+    if l.dry{return;}
+    let c=l.ui.c;
+    let ui=&mut l.ui;
+    ui.card(area);
+    let mut r=area.inset(ROW_PAD,12.);
+    let wheel=if narrow{
+        let d=r.w.min(146.);
+        r.cut_top(156.).center(d,d)
+    }else{
+        let d=(r.w*0.43).min(162.);
+        r.cut_left(d+14.).center(d,d)
+    };
+    let radius=wheel.w/2.;
+    ui.p.image(&p.wheel,wheel,radius,1.);
+    ui.p.circle(wheel.cx(),wheel.cy(),radius,Color::BLACK.alpha(1.-p.value));
+    let (x,y)=p.position(wheel.inset(1.,1.));
+    ui.p.circle(x,y,7.,Color::BLACK.alpha(0.72));
+    ui.p.circle(x,y,6.,Color::WHITE);
+    ui.p.circle(x,y,4.,p.color());
+    ui.spot(wheel,tr("Color wheel"),radius,Act::Color(Action::Wheel)).glow=None;
+    let mut line=r.cut_top(26.);
+    let dot=line.cut_left(27.);
+    ui.p.circle(dot.cx()-2.,dot.cy(),9.,p.color());
+    ui.p.ring(dot.cx()-2.,dot.cy(),9.5,0.9,1.,c.text.alpha(0.3),c.text.alpha(0.3));
+    let hex=p.color().hex();
+    ui.right(&hex,line.cut_right(69.),12.,500,c.dim);
+    ui.text(tr("Custom color"),line,13.,600,c.text);
+    r.cut_top(6.);
+    let q=r.cut_top(34.);
+    ui.field(q,Field::Hex,"#4ade80",None,13.);
+    let hint=if p.valid{tr("HEX or RGB, e.g. 74, 222, 128")}else{tr("Use #RRGGBB or R, G, B (0–255)")};
+    ui.text(hint,r.cut_top(22.),11.5,400,if p.valid{c.dim}else{c.bad});
+    let mut lbl=r.cut_top(20.);
+    ui.right(&format!("{:.0}%",p.value*100.),lbl.cut_right(42.),12.,500,c.dim);
+    ui.text(tr("Brightness"),lbl,12.,500,c.dim);
+    let slider=r.cut_top(28.);
+    ui.slider(slider,p.value,None,tr("Brightness"),Slide::Value);
+    r.cut_top(10.);
+    let mut buttons=r.cut_top(32.);
+    let each=(buttons.w-6.)/2.;
+    let apply=buttons.cut_right(each);
+    buttons.cut_right(6.);
+
+    ui.button(buttons,None,tr("Cancel"),Kind::Normal,Act::Color(Action::Discard));
+    if p.valid {
+        ui.button(apply,None,tr("Apply"),Kind::Primary,Act::Color(Action::Apply));
+    }else{
+        ui.center(tr("Apply"),apply,13.,600,c.faint);
     }
 }
 

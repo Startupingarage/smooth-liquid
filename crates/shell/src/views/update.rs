@@ -20,10 +20,11 @@ fn places<'a>(sh: &Shared, r: &'a Release, w: f32) -> (Vec<(&'a Note, Rect)>, f3
     let list = r.notes.iter().enumerate().map(|(i, n)| {
         let (text, x, size, weight, gap) = match n {
             Note::Head(t) => (t, 0.0, 12.5, 600, if i > 0 { 12.0 } else { 0.0 }),
-            Note::Item(t) => (t, 16.0, 13.0, 400, 7.0),
+            Note::Item(t) => (t, 46.0, 13.0, 400, 10.0),
             Note::Text(t) => (t, 0.0, 13.0, 400, 7.0),
         };
         let h = sh.measure(text, size, weight, Some(w - x)).1.ceil();
+        let h = if matches!(n, Note::Item(_)) { h.max(36.) } else { h };
         y += if i > 0 { gap } else { 0.0 };
         let at = rect(x, y, w - x, h);
         y += h;
@@ -129,8 +130,9 @@ pub fn body(ui: &mut Ui) {
             Note::Head(t) => ui.text(t, at, 12.5, 600, c.dim),
             Note::Text(t) => drop(ui.para(t, at, 13.0, c.text)),
             Note::Item(t) => {
-                ui.p.circle(5.0, at.y + 9.0, 2.2, c.accent);
-                ui.para(t, at, 13.0, c.text);
+                super::news::paint(ui, rect(0., at.y, 36., 36.), super::news::art(t));
+                let gap = ((at.h - ui.p.shared().measure(t, 13., 400, Some(at.w)).1)*0.5).max(0.);
+                ui.para(t, rect(at.x, at.y+gap, at.w, at.h-gap), 13., c.text);
             }
         }
     }

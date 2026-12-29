@@ -16,7 +16,26 @@ pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps.
-const START: &str = "start:";
+pub(super) const START: &str = "start:";
+pub(super) const FILES: &str = "liquid:files";
+pub(super) const LINE: &str = "liquid:outline";
+pub(super) const MONO: &str = "liquid:monochrome";
+
+/// Reserved launcher keys share the existing per-app icon store. A missing
+/// custom picture falls back to the original mark, even while it loads.
+pub(super) fn launcher(st: &State, id: &str, choice: &str) -> Drawn {
+    let start = id == START;
+    let original = if start { Drawn::Mark } else { Drawn::Folder };
+    match choice {
+        "" => original,
+        LINE | MONO => Drawn::Symbol(if start { g::APPS } else { g::FOLDER }, if choice == MONO { st.pal.text } else { st.pal.accent }),
+        file => st.icon(file).map_or(original, |b| Drawn::Icon(b, 1.0)),
+    }
+}
+fn launcher_icon(st: &State, id: &str) -> Drawn {
+    launcher(st, id, st.cfg.bar.icons.get(id).map_or("", String::as_str))
+}
+
 /// The picture of a screenshot in the pill.
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
@@ -490,7 +509,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
+        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: launcher_icon(st, START), magnify: true });
         let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
@@ -498,8 +517,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     if st.cfg.bar.files_button {
         f.add(SLOT, |ui, r| {
             let (at, _) = app_rects(r, icon, st.cfg.bar.edge, 0.0);
-            let key = "liquid:files";
-            ui.out.sprites.push(Sprite { key: key.into(), r: at, draw: Drawn::Folder, magnify: true });
+            let key = FILES;
+            ui.out.sprites.push(Sprite { key: key.into(), r: at, draw: launcher_icon(st, key), magnify: true });
             let s = ui.spot(r.center(38.0, 34.0), "RustyFiles", 11.0, Act::Files(crate::files::Action::Launch));
             s.alt = Act::Open(What::Settings(Page::Modules));
             s.tip = Some("RustyFiles".into());
@@ -692,6 +711,7 @@ fn pill(f: &mut Flow, st: &State) {
             let Some(Toast { note: n, .. }) = &st.toast else { return };
             f.gap(16.0);
             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
+                _ if st.toast.as_ref().is_some_and(|t| t.to == To::Update) => super::news::paint(ui, r.center(32.,32.), super::news::hero(st)),
                 _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
                 Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
                 None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),

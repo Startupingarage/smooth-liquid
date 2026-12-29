@@ -23,6 +23,7 @@ pub mod rtop;
 pub mod scan;
 pub mod sqlite;
 pub mod stats;
+pub mod temperature;
 #[cfg(feature = "activity")]
 pub mod steam_activity;
 pub mod taskbar;

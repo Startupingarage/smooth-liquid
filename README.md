@@ -4,12 +4,12 @@
   <strong>Windows 11 и Windows 10 22H2 · x64</strong>　·　Русский, English, Polski
 </p>
 <p align="center">
-  <strong><a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid-Setup.exe">Скачать 0.5.20 для Windows x64</a></strong>　·
-  <a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid.mp4">Смотреть 32 секунды</a>　·
+  <strong><a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.21/Smooth-Liquid-Setup.exe">Скачать 0.5.21 для Windows x64</a></strong>　·
+  <a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.21/Smooth-Liquid.mp4">Смотреть 32 секунды</a>　·
   <a href="#english">English</a>
 </p>
 
-<a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid.mp4">
+<a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.21/Smooth-Liquid.mp4">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/cover.png">
     <img src="docs/tour.webp" width="100%" alt="Smooth Liquid. От приветствия и таймера до карточки Steam, двух папок в RustyFiles и раскладки окон">
@@ -17,19 +17,19 @@
 </a>
 <p align="center">
   <a href="docs/cover.png">Обложка без анимации</a>　·
-  <a href="https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.20">Выпуск 0.5.20</a>　·
-  <a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/SHA256SUMS.txt">SHA-256</a>　·
+  <a href="https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.21">Выпуск 0.5.21</a>　·
+  <a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.21/SHA256SUMS.txt">SHA-256</a>　·
   <a href="BUILDING.md">Сборка</a>　·
   <a href="CHANGES.md">История изменений</a>
 </p>
 
 ## Первый запуск
 
-1. Скачайте **[Smooth-Liquid-Setup.exe](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid-Setup.exe)**. Размер файла — 55,4 МиБ. Все модули уже внутри. Учетная запись GitHub и права администратора не нужны. Если запущен оригинальный Smooth, сначала выйдите из него через меню панели.
+1. Скачайте **[Smooth-Liquid-Setup.exe](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.21/Smooth-Liquid-Setup.exe)**. Размер файла — 55,7 МиБ. Все модули уже внутри. Учетная запись GitHub и права администратора не нужны. Если запущен оригинальный Smooth, сначала выйдите из него через меню панели.
 2. Выберите **Попробовать без установки**, чтобы посмотреть интерфейс. Панель задач Windows, открытие папок и системные сочетания клавиш останутся на месте.
 3. Для постоянной работы выберите **Установить и запустить**. Если уже пробуете Liquid, закройте пробную версию и снова откройте EXE. Ярлык появится в меню «Пуск».
 
-**По умолчанию панель находится снизу.** В развернутом окне она прячется. Задержите указатель у самого края экрана на четверть секунды. Правый щелчок по часам открывает меню с настройками и выходом.
+**При первом запуске выберите верхний или нижний край.** По умолчанию панель находится снизу и прячется в развернутом окне. Задержите указатель у самого края экрана на четверть секунды. Правый щелчок по часам открывает меню с настройками и выходом.
 
 <details>
 <summary><strong>Как проверить установщик перед запуском</strong></summary>
@@ -40,13 +40,45 @@
 Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
 ```
 
-Сравните полученное значение со строкой установщика в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/SHA256SUMS.txt). Если значения различаются, не запускайте файл. Установщик пока без цифровой подписи издателя.
+Сравните полученное значение со строкой установщика в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.21/SHA256SUMS.txt). Если значения различаются, не запускайте файл. Установщик пока без цифровой подписи издателя.
 
 </details>
 
-## Что изменилось в 0.5.20
+## Что изменилось в 0.5.21
 
-Теперь для разбора сбоя достаточно одного ZIP. Откройте **Настройки → Диагностика** и нажмите **Сохранить логи**. По умолчанию в отчет попадут последние семь дней. Для более старых событий выберите **Вся история**.
+**Настройки стали отдельным окном.** Перетащите его за заголовок, измените размер или сверните. Можно спокойно переключаться между программами и сразу смотреть, как меняется панель.
+
+<a href="docs/presets.png"><img src="docs/presets.png" width="100%" alt="Палитра с двумя рядами оттенков и сравнение четырех вариантов стекла"></a>
+
+- **Оформление**. Выберите яркий или приглушенный оттенок. Нажмите **+**, чтобы найти свой на цветовом круге, ввести HEX или RGB. Под образцами стекла указан режим, который работает на основном экране.
+- **Панель**. Поставьте свои значки «Пуска» и папки. В строке **Индикаторы** можно перенести часы, язык и виджеты влево. Центр панели останется за приложениями.
+- **RustyFiles**. Подсказка освобождает свое окно после ухода курсора. Контекстное меню открывается после подготовки первого кадра. Когда Windows добавляет команды, RustyFiles обновляет открытое меню на месте. Подложка в «Свойствах» больше не строится из кадра рабочего стола за файловым менеджером.
+- **Процессы**. Найдите приложение по имени или PID, отсортируйте список по загрузке процессора или объему памяти. Из выбранной строки можно перейти к окну или открыть расположение файла. Штатный диспетчер задач доступен по кнопке в правом верхнем углу.
+- **Что нового**. Нажмите на приветствие и листайте иллюстрации стрелками. Карточка ведет в нужный раздел. На небольшом экране все карточки доступны в **Настройки → Обновления**.
+
+<details>
+<summary><strong>Как подогнать изображение или включить видеообои</strong></summary>
+
+1. Откройте **Настройки → Обои**. Выберите фон в галерее, откройте «Изображения», «Загрузки» или перейдите к файлу через диски.
+2. Выберите монитор и режим размещения картинки. Настройте масштаб и положение в кадре. Нажмите **На рабочий стол**. Liquid сохранит подготовленную копию. Исходный файл останется без изменений.
+3. Для экрана блокировки нажмите **На экран блокировки**. Если Windows ограничивает смену фона, откройте **Экран блокировки** внизу раздела. Там же можно включить показ того же фона при входе. Шрифт системных часов задает Windows.
+
+Для живого фона выберите локальное видео MP4, M4V или WMV и нажмите **Включить видео без звука**. Нужен поддерживаемый Windows кодек. Видео повторяется на одном мониторе и приостанавливается при блокировке, в игре или когда фон закрыт развернутым окном. Нажмите **Выключить**, чтобы вернуться к обычным обоям.
+
+</details>
+
+<details>
+<summary><strong>Как включить анимацию окон и температуру процессора</strong></summary>
+
+В **Оформление → Свернуть и восстановить** выберите **Системная**, **Плавная** или **В значок**. Эффект действует при нажатии на значок работающей программы в Liquid. Для игр, защищенных окон и неподдерживаемых режимов остается системная анимация.
+
+В разделе **Процессы** включите **Температура процессора**. Нужен доступный датчик LibreHardwareMonitor или OpenHardwareMonitor. Данные запрашиваются при просмотре процессов или карточки процессора. Если датчик недоступен, Liquid сообщает об этом. Драйверы не устанавливаются.
+
+</details>
+
+## Диагностика
+
+Если возникла проблема, откройте **Настройки → Диагностика** и нажмите **Сохранить логи**. По умолчанию отчет охватывает последние семь дней. Для более старых событий выберите **Вся история**.
 
 <details>
 <summary><strong>Как подготовить отчет и что в нем будет</strong></summary>
@@ -160,7 +192,7 @@ Liquid записывает только технические события �
 
 В **Windows 10** панель использует рабочий стол или обои. Захват окон отключен. У RustyFiles будет матовый фон, а если в системе выключена прозрачность — сплошной.
 
-![Пресеты и цвета в разделе «Оформление»](docs/presets.png)
+На основном экране текущий режим указан под образцами. Если Windows отключила прозрачность или захват недоступен, Liquid объяснит, почему вид панели отличается от выбранного пресета.
 
 </details>
 
@@ -212,14 +244,15 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ## English
 
-**[Download Smooth Liquid 0.5.20 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid-Setup.exe)** · [32-second tour](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid.mp4) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/SHA256SUMS.txt)
+**[Download Smooth Liquid 0.5.21 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.21/Smooth-Liquid-Setup.exe)** · [32-second tour](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.21/Smooth-Liquid.mp4) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.21/SHA256SUMS.txt)
 
 Smooth Liquid is a floating taskbar for Windows 11 and Windows 10 22H2. It includes a Start menu, media controls, window layouts and RustyFiles. The interface is available in English, Russian and Polish.
+
+**New in 0.5.21.** Settings can stay open while you work in another app. Move, resize or minimize the window. Under Appearance, use the color wheel, HEX or RGB and compare glass presets. Under Bar, move the indicators or change the launcher icons. Preview a crop for the desktop or lock screen. Local video wallpaper plays silently on one monitor. Processes lets you search by name or PID. Click the greeting for illustrated release notes.
 
 1. Run the single installer. Choose **Try without installing** to keep your Windows taskbar and shortcuts, or **Install and start** for daily use. The installer is unsigned. Verify its SHA-256 before running it.
 2. Hold the pointer at the bottom edge to reveal the bar. Click the greeting for tasks and Steam downloads or the clock for your calendar. Right-click the clock for settings and exit.
 3. Open the green folder. Press **Ctrl+Shift+D** for two panes and **Space** for a quick preview. **Settings → Modules** has separate switches for Win+E and opening local folders. Both are on for new installs. Upgrading a RustyFiles profile from 0.5.17 or older enables both once. Later updates respect your choices.
-
 4. Open **Settings → Diagnostics → Save logs** to save one ZIP covering the last seven days or all retained events. The Liquid journal is capped at 1 MiB. RustyFiles event categories are optional. Inspect `diagnostics.txt` before sharing. Nothing is sent automatically.
 
 Windows 11 supports live window refraction. Windows 10 uses the desktop background and a frosted file manager. Automatic updates are enabled for new installations. To go back to the Windows taskbar, exit Smooth Liquid from the clock menu.
@@ -228,4 +261,4 @@ Windows 11 supports live window refraction. Windows 10 uses the desktop backgrou
 
 Smooth Liquid — независимая модификация [Smooth 0.5.0](https://github.com/fursonek/smooth/tree/42bcc18a8b64c7e0c5b82c5d0191aff53a04daea). Версия RustyFiles для Liquid собирается из закрепленной ревизии с [изменениями оформления](tools/rustyfiles). В ролике и иллюстрациях используются демонстрационные данные.
 
-[Сборка и тестирование](BUILDING.md) · [Исходники 0.5.20](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid-0.5.20-source.zip) · [GPL-3.0-only](LICENSE) · [Сторонние компоненты](THIRD-PARTY-NOTICES.txt)
+[Сборка и тестирование](BUILDING.md) · [Исходники 0.5.21](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.21/Smooth-Liquid-0.5.21-source.zip) · [GPL-3.0-only](LICENSE) · [Сторонние компоненты](THIRD-PARTY-NOTICES.txt)

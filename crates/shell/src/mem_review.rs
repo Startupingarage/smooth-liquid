@@ -110,7 +110,7 @@ fn eligible(w: &Win, apps: &[Win], active: isize) -> bool {
         && apps.iter().filter(|v| v.pid == w.pid || v.exe.eq_ignore_ascii_case(&w.exe)).count() == 1
 }
 
-fn allowed(st: &State, w: &Win) -> bool {
+pub(crate) fn allowed(st: &State, w: &Win) -> bool {
     if !st.wins.contains(w) || !eligible(w, &st.wins, st.active) {
         return false;
     }

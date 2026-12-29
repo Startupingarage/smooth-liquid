@@ -39,18 +39,42 @@ pub struct Process {
     pub memory: u64,
 }
 
+/// One accessible process instance. Creation time disambiguates reused PIDs.
+#[derive(Clone, Debug)]
+pub struct Instance {
+    pub pid: u32,
+    pub created: u64,
+    pub process: Process,
+    pub measured: bool,
+}
+impl Instance {
+    pub fn identity(&self) -> (u32, u64) {
+        (self.pid, self.created)
+    }
+}
 #[derive(Default)]
 pub struct Sampler {
     cpu: (u64, u64),
     net: Option<(u64, u64, Instant)>,
     /// Idle time and clock of each drive, by its number.
     drives: std::collections::HashMap<u32, (i64, i64)>,
-    per_process: std::collections::HashMap<u32, u64>,
+    per_process: std::collections::HashMap<(u32, u64), u64>,
     process_total: u64,
+    last_list: Option<Instant>,
 }
 
 fn ft(t: FILETIME) -> u64 {
     (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64
+}
+/// Recheck the process instance before acting on a changing overview.
+pub fn same_process(pid: u32, created: u64) -> bool {
+    unsafe {
+        let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let (mut birth, mut exit, mut kernel, mut user) = Default::default();
+        let same = GetProcessTimes(p, &mut birth, &mut exit, &mut kernel, &mut user).is_ok() && ft(birth) == created && ft(exit) == 0;
+        let _ = CloseHandle(p);
+        same
+    }
 }
 fn cpu_times() -> (u64, u64) {
     let (mut i, mut k, mut u) = Default::default();
@@ -103,12 +127,19 @@ impl Sampler {
 
     /// The hungriest programs, processes of one program added together.
     pub fn top(&mut self, n: usize, by_memory: bool) -> Vec<Process> {
-        let mut out: Vec<Process> = vec![];
+        let processes = self.instances(by_memory);
+        Self::group(&processes, n, by_memory)
+    }
+    /// Collected on demand only. The widgets and the process page use the
+    /// same snapshot when open at the same time.
+    pub fn instances(&mut self, by_memory: bool) -> Vec<Instance> {
+        let mut out = vec![];
         let mut seen = std::collections::HashMap::new();
         // sample() and this list share the exact same system clock.
         let total = self.cpu.1;
         let dt = total.saturating_sub(self.process_total).max(1);
-        let baseline = self.process_total == 0 || total <= self.process_total;
+        let stale = self.last_list.replace(Instant::now()).is_none_or(|t| t.elapsed().as_secs() > 5);
+        let baseline = stale || self.process_total == 0 || total <= self.process_total;
         unsafe {
             let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
             let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
@@ -118,21 +149,19 @@ impl Sampler {
                 if let Some(p) = (pid > 4).then(|| OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()).flatten() {
                     let memory = if by_memory { resident(p) } else { 0 };
                     let (mut a, mut b, mut k, mut u) = Default::default();
-                    let _ = GetProcessTimes(p, &mut a, &mut b, &mut k, &mut u);
+                    let timed = GetProcessTimes(p, &mut a, &mut b, &mut k, &mut u).is_ok();
                     let (mut buf, mut len) = ([0u16; 1024], 1024u32);
                     let exe = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).map(|_| String::from_utf16_lossy(&buf[..len as usize])).unwrap_or_default();
                     let _ = CloseHandle(p);
                     let used = ft(k) + ft(u);
-                    let cpu = self.per_process.get(&pid).map_or(0.0, |old| used.saturating_sub(*old) as f32 / dt as f32);
-                    seen.insert(pid, used);
+                    let key = (pid, ft(a));
+                    let prev = self.per_process.get(&key).filter(|old| !baseline && timed && used >= **old);
+                    let cpu = prev.map_or(0.0, |old| ((used - *old) as f32 / dt as f32).min(1.0));
+                    if timed {
+                        seen.insert(key, used);
+                    }
                     if !exe.is_empty() {
-                        match out.iter_mut().find(|o| o.exe == exe) {
-                            Some(o) => {
-                                o.cpu += cpu;
-                                o.memory += memory;
-                            }
-                            None => out.push(Process { exe, cpu, memory: memory }),
-                        }
+                        out.push(Instance { pid, created: key.1, measured: prev.is_some(), process: Process { exe, cpu, memory } });
                     }
                 }
                 more = Process32NextW(s, &mut e).is_ok();
@@ -141,8 +170,23 @@ impl Sampler {
         }
         self.per_process = seen;
         self.process_total = total;
-        if baseline && !by_memory {
+        out
+    }
+    pub fn group(list: &[Instance], n: usize, by_memory: bool) -> Vec<Process> {
+        if !by_memory && !list.iter().any(|entry| entry.measured) {
             return vec![];
+        }
+        let mut out: Vec<Process> = vec![];
+        let mut indices = std::collections::HashMap::<&str, usize>::new();
+        for entry in list {
+            let item = &entry.process;
+            if let Some(&i) = indices.get(item.exe.as_str()) {
+                out[i].cpu += item.cpu;
+                out[i].memory += item.memory;
+            } else {
+                indices.insert(&item.exe, out.len());
+                out.push(item.clone());
+            }
         }
         if by_memory {
             out.sort_by_key(|p| std::cmp::Reverse(p.memory));
@@ -169,6 +213,20 @@ fn resident(process: windows::Win32::Foundation::HANDLE) -> u64 {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn single_snapshot_feeds_both_views() {
+    let each = |pid, name: &str, cpu, memory| Instance { pid, created: 1, measured: true, process: Process { exe: name.into(), cpu, memory } };
+    let mut list = vec![each(12, "one", 0.125, 120), each(14, "other", 0.175, 300), each(17, "one", 0.125, 100)];
+    let top = Sampler::group(&list, 1, false);
+    assert_eq!(top[0], Process { exe: "one".into(), cpu: 0.25, memory: 220 });
+    assert_eq!(Sampler::group(&list, 2, true)[0].exe, "other");
+    assert_eq!(list.len(), 3);
+    for p in &mut list {
+        p.measured = false;
+    }
+    assert!(Sampler::group(&list, 1, false).is_empty());
+}
 #[cfg(test)]
 #[test]
 fn memory_counter_reads_physical_pages() {

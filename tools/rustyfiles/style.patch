@@ -1,3 +1,60 @@
+diff --git a/crates/rf-app/src/fluent_menu.rs b/crates/rf-app/src/fluent_menu.rs
+index 6623420..2f8c7c0 100644
+--- a/crates/rf-app/src/fluent_menu.rs
++++ b/crates/rf-app/src/fluent_menu.rs
+@@ -437,7 +437,14 @@ fn show_ex(
+         close(window, cx);
+     }
+     let palette = Palette::for_window(window);
+-    let surface = theme::popup(cx, auto_liquid.unwrap_or(palette.liquid), explorer_context);
++    // Resolve the final ground before creating any level, including submenus.
++    let surface = if theme::liquid_frosted() {
++        Popup::Acrylic
++    } else if crate::liquid_style::managed() {
++        Popup::Card
++    } else {
++        theme::popup(cx, auto_liquid.unwrap_or(palette.liquid), explorer_context)
++    };
+     let restore = window.focused(cx);
+     let main = window.window_handle();
+     let menu = if cx.global::<crate::settings::Settings>().menu.quick_as_rows { quick_into_rows(menu) } else { menu };
+@@ -828,8 +835,25 @@ fn sync_popups(view: &Entity<MenuView>, cx: &mut App) -> bool {
+         let have: Vec<(AnyWindowHandle, LevelKey)> = pp.wins.borrow().clone();
+         (wanted, have, m.dark, display, m.surface)
+     };
+-    let keep = have.iter().zip(&wanted).take_while(|(h, w)| h.1 == **w).count();
+-    let mut wins: Vec<(AnyWindowHandle, LevelKey)> = have[..keep].to_vec();
++    // A shell extension can add rows after the first frame. LevelView already
++    // observes the menu. Keep the same HWND, focus and surface while the path
++    // is unchanged, and let GPUI place the larger client area at the right DPI.
++    let mut keep = 0;
++    for ((handle, previous), next) in have.iter().zip(&wanted) {
++        if previous != next {
++            if !crate::liquid_style::managed() || previous.path != next.path {
++                break;
++            }
++            if previous.bounds != next.bounds
++                && handle.update(cx, |_, w, _| w.set_bounds(next.bounds, display)).is_err()
++            {
++                break;
++            }
++        }
++        keep += 1;
++    }
++    let mut wins: Vec<(AnyWindowHandle, LevelKey)> =
++        have.iter().zip(&wanted).take(keep).map(|((h, _), key)| (*h, key.clone())).collect();
+     let passive = host(cx).map(|h| h.passive).unwrap_or(false);
+     // open the new ones first (so focus moves to a menu window, never to nothing — a passive
+     // menu never takes it, so its first level opens unfocused like a submenu), then drop
+@@ -897,7 +921,7 @@ fn open_level(
+         let hwnd = theme::style_popup(w, cx, dark, liquid);
+         // DWM faded the new window in over the list although its menu was already on the screen: the menu flickered when the
+         // shell's rows came after it had opened (issue 5499).
+-        if replaces {
++        if replaces || crate::liquid_style::managed() {
+             rf_win::window::set_no_transitions(hwnd);
+         }
+         if surface == Popup::Card && os_corners {
 diff --git a/crates/rf-app/src/glass_watch.rs b/crates/rf-app/src/glass_watch.rs
 index 993a022..bcdf39e 100644
 --- a/crates/rf-app/src/glass_watch.rs
@@ -11,6 +68,190 @@ index 993a022..bcdf39e 100644
              None => rf_win::glass::attach(hwnd, dark),
          };
          if attached {
+diff --git a/crates/rf-app/src/hover_tip.rs b/crates/rf-app/src/hover_tip.rs
+index 7feb8a9..d276fd5 100644
+--- a/crates/rf-app/src/hover_tip.rs
++++ b/crates/rf-app/src/hover_tip.rs
+@@ -72,7 +72,11 @@ impl<K: Clone + PartialEq> HoverTipMachine<K> {
+     }
+
+     pub fn dismiss(&mut self) -> TipOutput<K> {
++        // A popup can take focus before the row gets its leave event. Once
++        // the owner has been left, its old button press must not suppress a
++        // fresh dwell on the same row for the rest of the session.
+         self.on_item = None;
++        self.suppressed = None;
+         self.hide()
+     }
+
+@@ -384,9 +388,18 @@ fn act(out: TipOutput<ItemTipKey>, cx: &mut App) {
+         TipOutput::Hide => {
+             cx.spawn(async move |cx| {
+                 let Some((handle, hwnd)) = cx.update(hide_begin) else { return };
++                let release = crate::liquid_style::managed();
++                if release {
++                    rf_win::window::set_cloaked(hwnd, true);
++                }
+                 geo::hide(hwnd);
+                 cx.update(|cx| {
+-                    let _ = handle.update(cx, |v, _, cx| v.on_hidden(cx));
++                    let _ = handle.update(cx, |v, window, cx| {
++                        v.on_hidden(cx);
++                        if release {
++                            window.remove_window();
++                        }
++                    });
+                 });
+             })
+             .detach();
+@@ -434,7 +447,11 @@ fn ensure_window(data: &ItemTipData, cx: &mut App) -> Option<(WindowHandle<Hover
+         is_movable: false,
+         is_resizable: false,
+         is_minimizable: false,
+-        window_background: WindowBackgroundAppearance::Transparent,
++        window_background: if theme::liquid_frosted() {
++            WindowBackgroundAppearance::Blurred
++        } else {
++            WindowBackgroundAppearance::Transparent
++        },
+         ..Default::default()
+     };
+     let handle = cx.open_window_sync(opts, move |_, cx| cx.new(|_| HoverTipView::new())).ok()?;
+@@ -445,6 +462,14 @@ fn ensure_window(data: &ItemTipData, cx: &mut App) -> Option<(WindowHandle<Hover
+     if let Err(e) = island::make_popup(hwnd) {
+         log::warn!("hover_tip: could not style popup window: {e:#}");
+     }
++    if crate::liquid_style::managed() {
++        rf_win::window::set_no_transitions(hwnd);
++        if theme::liquid_frosted() {
++            rf_win::window::set_rounded_no_border(hwnd);
++        } else {
++            rf_win::window::set_no_system_frame(hwnd);
++        }
++    }
+     rf_win::window::set_click_through(hwnd);
+     // (a popup of ours stays out of the screen the glass bends, or the glass would show the card behind itself)
+     crate::glass::keep_out_of_capture(hwnd);
+@@ -458,6 +483,20 @@ impl Clone for Made {
+     }
+ }
+
++// Both measurement waits can outlive dismissal, a swap, or a change of focus.
++// Never revive a dismissed topmost window or touch a recycled native handle.
++fn current_show(generation: u64, owner_hwnd: isize, cx: &mut App) -> bool {
++    if !cx.try_global::<HoverTipHost>().is_some_and(|h| h.generation == generation && h.shown
++        && h.machine.shown().is_some()) {
++        return false;
++    }
++    if crate::fluent_menu::is_open(cx) || rf_win::dock::foreground_root() != owner_hwnd {
++        dismiss(cx);
++        return false;
++    }
++    true
++}
++
+ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
+     let Some(h) = cx.try_global::<HoverTipHost>() else { return };
+     if h.machine.shown() != Some(&key) {
+@@ -480,11 +519,14 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
+         dismiss(cx);
+         return;
+     }
+-    let Some((handle, hwnd)) = ensure_window(&data, cx) else { return };
+     let Some(cursor) = geo::cursor() else {
+         dismiss(cx);
+         return;
+     };
++    let Some((handle, hwnd)) = ensure_window(&data, cx) else {
++        dismiss(cx);
++        return;
++    };
+     let rows = match data.path.as_ref() {
+         Some(p) => crate::preview::item_property_rows(p, &data.entry, data.folder_size.clone(), &data.media),
+         None => Vec::new(),
+@@ -508,11 +550,7 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
+         // Wait for a frame every time so the new item is laid out before the window is moved and resized.
+         let _ = handle.update(cx, |_, window, _| window.refresh());
+         cx.background_executor().timer(Duration::from_millis(17)).await;
+-        if cx.update(|cx| {
+-            cx.try_global::<HoverTipHost>().is_none_or(|h| h.generation != generation)
+-                || crate::fluent_menu::is_open(cx)
+-                || rf_win::dock::foreground_root() != owner_hwnd
+-        }) {
++        if !cx.update(|cx| current_show(generation, owner_hwnd, cx)) {
+             return;
+         }
+         // Measured, not estimated: wrapped values (a long Location path) made the estimated window too short and cut
+@@ -528,24 +566,21 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
+             geo::show_at(hwnd, rect);
+             let _ = handle.update(cx, |_, window, _| window.refresh());
+             cx.background_executor().timer(Duration::from_millis(34)).await;
++            if !cx.update(|cx| current_show(generation, owner_hwnd, cx)) {
++                return;
++            }
+             let after = handle.update(cx, |v, _, _| v.measured(generation)).ok().flatten();
+-            let (same_generation, current) = cx.update(|cx| {
+-                cx.try_global::<HoverTipHost>().map_or((false, false), |h| (h.generation == generation, h.generation == generation && h.shown))
+-            });
+-            if let Some(m) = after.filter(|_| current).map(window_height_for).filter(|m| (m - h).abs() >= 1.0) {
++            if let Some(m) = after.map(window_height_for).filter(|m| (m - h).abs() >= 1.0) {
+                 geo::show_at(hwnd, place_tip(cursor, (size_logical.0, m), scale, work));
+             }
+-            // A newer show owns the window and uncloaks it itself; a dismissed tip is hidden anyway.
+-            if same_generation {
+-                rf_win::window::set_cloaked(hwnd, false);
+-            }
++            rf_win::window::set_cloaked(hwnd, false);
+         } else {
+             // Safety net: an interrupted earlier show must not leave the window cloaked.
+             rf_win::window::set_cloaked(hwnd, false);
+             geo::show_at(hwnd, rect);
+         }
+         // over a window that shows glass the card is glass too, as menus and flyouts are (it was the one opaque card over it)
+-        let liquid = crate::glass::liquid(owner_hwnd);
++        let liquid = !crate::liquid_style::managed() && crate::glass::liquid(owner_hwnd);
+         let _ = handle.update(cx, |v, _, cx| v.on_shown(hwnd, dark, liquid, cx));
+         cx.update(|cx| start_looking(generation, owner_hwnd, cx));
+     })
+@@ -561,6 +596,10 @@ fn hide_begin(cx: &mut App) -> Option<(WindowHandle<HoverTipView>, isize)> {
+     let (handle, hwnd) = (made.handle, made.hwnd);
+     let h = cx.global_mut::<HoverTipHost>();
+     h.shown = false;
++    if crate::liquid_style::managed() {
++        // Detach first. A new hover must not reuse a pending destruction.
++        h.made = None;
++    }
+     let gone = h.shown_data.take();
+     h.generation += 1;
+     h.looker = None;
+@@ -666,7 +705,7 @@ impl Render for HoverTipView {
+             return div().size_full().into_any_element();
+         };
+         let p = Palette::for_window(window);
+-        let surface = if self.glass.is_some() { Popup::Glass } else { Popup::Card };
++        let surface = if theme::liquid_frosted() { Popup::Acrylic } else if self.glass.is_some() { Popup::Glass } else { Popup::Card };
+         let card = crate::folder_view::item_tip_card(&d.entry, d.path.as_ref(), d.folder_size.clone(), &d.media, d.git, &p, window, self.tip_w);
+         let probe = self.probe.clone();
+         let generation = self.generation;
+@@ -812,6 +851,18 @@ mod tests {
+         assert_eq!(m.tick(2 * D + 510), TipOutput::Show(2));
+     }
+
++    #[test]
++    fn dismiss_after_press_allows_return_to_the_same_item() {
++        let mut m = HoverTipMachine::new();
++        m.input(0, TipInput::Item(Some(1)));
++        m.input(20, TipInput::Press);
++        m.dismiss();
++        m.input(30, TipInput::Leave(1));
++        m.input(50, TipInput::Item(Some(1)));
++        assert_eq!(m.tick(D + 49), TipOutput::Nothing);
++        assert_eq!(m.tick(D + 50), TipOutput::Show(1));
++    }
++
+     #[test]
+     fn place_tip_flips_and_clamps_within_monitor_work_area() {
+         let work = Rect { left: 1920, top: 0, right: 3840, bottom: 1040 };
 diff --git a/crates/rf-app/src/lib.rs b/crates/rf-app/src/lib.rs
 index 2288e40..81982da 100644
 --- a/crates/rf-app/src/lib.rs
@@ -53,6 +294,73 @@ index 684b3cf..2a4f54f 100644
              cx.set_global(settings);
              if changed {
                  crate::settings::apply_window_theme(cx);
+diff --git a/crates/rf-app/src/properties_view.rs b/crates/rf-app/src/properties_view.rs
+index 83bbdfb..1c5bf53 100644
+--- a/crates/rf-app/src/properties_view.rs
++++ b/crates/rf-app/src/properties_view.rs
+@@ -2366,7 +2366,14 @@ impl Render for PropsView {
+         let mut p = Palette::for_window(window);
+         // over HyperGlass the cards take the light wash the Settings cards have, as the window's own ground does: the opaque card
+         // colour covered the glass, so only the title bar and the gaps between the cards showed it (the user, 2026-12-20)
+-        if crate::glass::shown(Self::hwnd(window)) {
++        if crate::theme::liquid_frosted() {
++            p.window_bg.a = if p.dark { 0.64 } else { 0.75 };
++            p.card_bg = p.hover;
++        } else if crate::liquid_style::managed() {
++            // With no system blur the translucent window color would blend
++            // against the OS default white surface even in dark mode.
++            p = p.matte();
++        } else if crate::glass::shown(Self::hwnd(window)) {
+             p.card_bg = p.hover;
+         }
+         self.hotkey.sync(window);
+@@ -2383,7 +2390,7 @@ impl Render for PropsView {
+             window.set_background_appearance(crate::theme::properties_material());
+         }
+         // (follows the setting both ways: glass when it is Glass, its Mica back when it is not or the engine gives up)
+-        self.glass.sync(crate::theme::window_glass(), p.dark, crate::theme::properties_material(), window, cx, |v: &mut PropsView| &mut v.glass);
++        self.glass.sync(!crate::liquid_style::managed() && crate::theme::window_glass(), p.dark, crate::theme::properties_material(), window, cx, |v: &mut PropsView| &mut v.glass);
+         let title = match (self.single(), &self.drive) {
+             (_, Some(d)) => format!("{} — {}", crate::places::drive_name(d), t!("Özellikler")),
+             (Some(path), None) => format!("{} — {}", file_name(path), t!("Özellikler")),
+diff --git a/crates/rf-app/src/theme.rs b/crates/rf-app/src/theme.rs
+index a4f2c49..617e50b 100644
+--- a/crates/rf-app/src/theme.rs
++++ b/crates/rf-app/src/theme.rs
+@@ -463,7 +463,7 @@ pub fn properties_material() -> WindowBackgroundAppearance {
+
+ /// Whether Properties is see-through now: see [`properties_material`].
+ pub fn properties_acrylic() -> bool {
+-    properties_acrylic_for(cfg!(target_os = "linux"), crate::settings::backdrop_kind(), black_popups())
++    liquid_frosted() || properties_acrylic_for(cfg!(target_os = "linux"), crate::settings::backdrop_kind(), black_popups())
+ }
+
+ /// Pure check behind [`properties_acrylic`]. The Black theme stays opaque, as in the main window.
+@@ -489,6 +489,14 @@ pub fn cleartype_solid() -> bool {
+     crate::settings::solid_cleartype() && crate::settings::solid_backdrop()
+ }
+
++// System blur composites with the owner below the popup. HyperGlass samples
++// the desktop with our windows excluded and would show the wrong layer here.
++pub(crate) fn liquid_frosted() -> bool {
++    use crate::settings::{self, BackdropPref};
++    crate::liquid_style::managed() && settings::materials_available() && !settings::solid_backdrop()
++        && !black_popups() && matches!(settings::backdrop_kind(), BackdropPref::Glass | BackdropPref::Acrylic)
++}
++
+ /// Whether the Black (OLED) theme is chosen: its non-glass popups are opaque and pure black instead of Acrylic or grey.
+ pub fn black_popups() -> bool {
+     crate::settings::theme_override() == crate::settings::ThemePref::Black
+@@ -574,6 +582,9 @@ impl Palette {
+     }
+
+     pub fn popup_fill(&self, surface: Popup, glass: Option<&crate::glass_watch::PopupGlass>) -> Hsla {
++        if surface == Popup::Acrylic && liquid_frosted() {
++            return Hsla { a: if self.dark { 0.65 } else { 0.74 }, ..self.card_bg };
++        }
+         let look = Look { dark: self.dark, card: self.card_bg, tint_glass: self.custom_card, black_ground: self.black.then_some(self.window_bg) };
+         look.fill(surface, glass.is_none_or(|g| g.fallback()))
+     }
 diff --git a/crates/rf-app/src/workspace.rs b/crates/rf-app/src/workspace.rs
 index beaea2b..9f744cd 100644
 --- a/crates/rf-app/src/workspace.rs
