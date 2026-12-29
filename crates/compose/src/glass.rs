@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! A piece of glass: backdrop, tint, rim and content that all follow one shape.
 //!
 //! The shape is five numbers in one property set. Springs run on those numbers inside the
@@ -87,6 +87,7 @@ pub struct Glass {
     lifted: Cell<f32>,
     fade_until: Cell<Option<Instant>>,
     morph: RefCell<Option<Morph>>,
+    transmission: Cell<u8>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
 }
@@ -181,6 +182,7 @@ impl Glass {
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
             morph: RefCell::new(None),
+            transmission: Cell::new(0),
             frost: RefCell::new(None),
         })
     }
@@ -270,7 +272,7 @@ impl Glass {
             self.tint.StartAnimation(h!("Opacity"), &expr(h!("0.74 + 0.26 * Clamp((g.h - 100) / 160, 0, 1)"))?)?;
         } else {
             self.tint.StopAnimation(h!("Opacity"))?;
-            self.tint.SetOpacity(1.0)?;
+            self.tint.SetOpacity(if self.transmission.get() == 0 { 1.0 } else { 0.0 })?;
         }
         let tint = c.CreateLinearGradientBrush()?;
         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
@@ -293,6 +295,20 @@ impl Glass {
         Ok(())
     }
 
+    /// Only the backing surface transmits desktop pixels. Keep text, icons and
+    /// hit targets intact. The solid fallback already includes the theme tint.
+    pub fn set_transmission(&self, percent: u8) -> Result<()> {
+        if self.transmission.get() == percent {
+            return Ok(());
+        }
+        self.backdrop.SetOpacity(1.0 - percent.min(100) as f32 / 100.0)?;
+        if self.lens.borrow().is_none() {
+            self.tint.SetOpacity(if percent == 0 { 1.0 } else { 0.0 })?;
+        }
+        self.transmission.set(percent);
+        Ok(())
+    }
+
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
         let s = Vector2 { X: w, Y: h };
         self.rim.SetSize(s)?;
@@ -311,6 +327,20 @@ impl Glass {
     fn numbers(&self, s: Shape) -> [f32; 5] {
         let (ax, ay) = self.anchor.get();
         [s.rect.x + s.rect.w * ax, s.rect.y + s.rect.h * ay, s.rect.w, s.rect.h, s.radius]
+    }
+
+    /// Change the two existing tint stops and any solid fallback in place.
+    /// No new blur, texture, compositor session or animation during a drag.
+    pub fn recolor(&self, p: &Palette) -> Result<()> {
+        if let Ok(brush) = self.backdrop.Brush().and_then(|b| b.cast::<CompositionColorBrush>()) {
+            brush.SetColor(ui_color(p.solid))?;
+        }
+        if let Ok(tint) = self.tint.Brush().and_then(|b| b.cast::<CompositionLinearGradientBrush>()) {
+            let stops = tint.ColorStops()?;
+            stops.GetAt(0)?.SetColor(ui_color(p.tint.0))?;
+            stops.GetAt(1)?.SetColor(ui_color(p.tint.1))?;
+        }
+        Ok(())
     }
 
     /// Change the resting point without moving anything.

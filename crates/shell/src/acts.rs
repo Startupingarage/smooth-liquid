@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
@@ -58,6 +58,11 @@ impl App {
             }
             Act::Files(action) => self.file_action(action),
             Act::Review(action) => self.review_memory(action),
+            Act::Caption(command) => {
+                if let Some(window) = self.screens.preferences.as_ref() {
+                    crate::win::caption::send(window.input, command);
+                }
+            }
             Act::Close if self.in_preferences() => self.close_preferences(),
             Act::Close => self.close(true),
 

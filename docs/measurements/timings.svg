@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 720" width="1024" height="720" role="img" aria-labelledby="heading explanation">
+  <title id="heading">RustyFiles и Проводник Windows. Медиана времени в миллисекундах</title>
+  <desc id="explanation">По восемь пар на задачу в виртуальной Windows 10 с прогретым кешем. 10 000 файлов, 156,5 мс против 202,5 мс. 100 000 файлов, 241,5 мс против 258,5 мс. 2 000 файлов по 4 КиБ, 2 902,5 мс против 4 076 мс. Один файл 128 МиБ, 169 мс против 105 мс.</desc>
+  <rect width="1024" height="720" fill="#10171f" rx="26"/>
+  <g font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" fill="#f3f6f7">
+    <text x="34" y="46" font-size="29" font-weight="650">Время на одну операцию</text>
+    <text x="990" y="46" text-anchor="end" font-size="21" fill="#a8bdc9">Меньше — быстрее</text>
+    <text x="34" y="80" fill="#adbfcc" font-size="20">Windows 10 22H2 · Виртуальная машина · Прогретый кеш · Медиана 8 пар</text>
+    <path d="M34 103H990" stroke="#304050" />
+    <text x="34" y="139" font-size="25" font-weight="600">10 000 файлов</text>
+    <text x="990" y="138" text-anchor="end" fill="#b9c9d3" font-size="21">До первых имен в списке</text>
+    <text x="34" y="179" font-size="22" fill="#65e6aa">RustyFiles</text>
+    <rect x="206" y="163" width="615" height="16" rx="8" fill="#22303e"/>
+    <rect x="206" y="163" width="475.30" height="16" rx="8" fill="#65e6aa"/>
+    <text x="990" y="179" text-anchor="end" font-size="22" font-weight="600">156,5 мс</text>
+    <text x="34" y="215" font-size="22" fill="#87b6ff">Проводник</text>
+    <rect x="206" y="199" width="615" height="16" rx="8" fill="#22303e"/>
+    <rect x="206" y="199" width="615.00" height="16" rx="8" fill="#87b6ff"/>
+    <text x="990" y="215" text-anchor="end" font-size="22" font-weight="600">202,5 мс</text>
+    <path d="M34 247H990" stroke="#304050" />
+    <text x="34" y="283" font-size="25" font-weight="600">100 000 файлов</text>
+    <text x="990" y="282" text-anchor="end" fill="#b9c9d3" font-size="21">До первых имен в списке</text>
+    <text x="34" y="323" font-size="22" fill="#65e6aa">RustyFiles</text>
+    <rect x="206" y="307" width="615" height="16" rx="8" fill="#22303e"/>
+    <rect x="206" y="307" width="574.56" height="16" rx="8" fill="#65e6aa"/>
+    <text x="990" y="323" text-anchor="end" font-size="22" font-weight="600">241,5 мс</text>
+    <text x="34" y="359" font-size="22" fill="#87b6ff">Проводник</text>
+    <rect x="206" y="343" width="615" height="16" rx="8" fill="#22303e"/>
+    <rect x="206" y="343" width="615.00" height="16" rx="8" fill="#87b6ff"/>
+    <text x="990" y="359" text-anchor="end" font-size="22" font-weight="600">258,5 мс</text>
+    <path d="M34 391H990" stroke="#304050" />
+    <text x="34" y="427" font-size="25" font-weight="600">2 000 файлов по 4 КиБ</text>
+    <text x="990" y="426" text-anchor="end" fill="#b9c9d3" font-size="21">Копирование в пустую папку</text>
+    <text x="34" y="467" font-size="22" fill="#65e6aa">RustyFiles</text>
+    <rect x="206" y="451" width="615" height="16" rx="8" fill="#22303e"/>
+    <rect x="206" y="451" width="437.94" height="16" rx="8" fill="#65e6aa"/>
+    <text x="990" y="467" text-anchor="end" font-size="22" font-weight="600">2 902,5 мс</text>
+    <text x="34" y="503" font-size="22" fill="#87b6ff">Проводник</text>
+    <rect x="206" y="487" width="615" height="16" rx="8" fill="#22303e"/>
+    <rect x="206" y="487" width="615.00" height="16" rx="8" fill="#87b6ff"/>
+    <text x="990" y="503" text-anchor="end" font-size="22" font-weight="600">4 076 мс</text>
+    <path d="M34 535H990" stroke="#304050" />
+    <text x="34" y="571" font-size="25" font-weight="600">Один файл 128 МиБ</text>
+    <text x="990" y="570" text-anchor="end" fill="#b9c9d3" font-size="21">Копирование в пустую папку</text>
+    <text x="34" y="611" font-size="22" fill="#65e6aa">RustyFiles</text>
+    <rect x="206" y="595" width="615" height="16" rx="8" fill="#22303e"/>
+    <rect x="206" y="595" width="615.00" height="16" rx="8" fill="#65e6aa"/>
+    <text x="990" y="611" text-anchor="end" font-size="22" font-weight="600">169 мс</text>
+    <text x="34" y="647" font-size="22" fill="#87b6ff">Проводник</text>
+    <rect x="206" y="631" width="615" height="16" rx="8" fill="#22303e"/>
+    <rect x="206" y="631" width="382.10" height="16" rx="8" fill="#87b6ff"/>
+    <text x="990" y="647" text-anchor="end" font-size="22" font-weight="600">105 мс</text>
+    <text x="34" y="695" fill="#a8bdc9" font-size="20">Своя шкала для каждой пары. Оба приложения уже открыты.</text>
+  </g>
+</svg>

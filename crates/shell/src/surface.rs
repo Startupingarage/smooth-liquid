@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Field, State, What};
@@ -783,6 +783,7 @@ impl Page {
 pub struct Surface {
     pub what: What,
     key: views::Key,
+    colors: (Color, Color),
     /// The list under the chrome changed since anyone asked: places have new numbers.
     pub swapped: bool,
     pub glass: Glass,
@@ -801,17 +802,29 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { what: what.clone(), colors: (cx.st.pal.accent, cx.st.pal.solid), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
         let native = cx.ctx.monitor == crate::overlay::PREFERENCES && matches!(self.what, What::Settings(_));
-        Shape { rect: px(r, cx.scale), radius: if native { 0.0 } else { views::radius(&self.what, r.h) * cx.scale } }
+        Shape { rect: px(r, cx.scale), radius: if native && cx.st.settings_maximized { 0.0 } else { views::radius(&self.what, r.h) * cx.scale } }
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
+        // Preview only a new RGB value. Reuse the live backdrop, its GPU
+        // resources and scroll position instead of rebuilding the overlay.
+        let pal = cx.st.pal;
+        let colors = (pal.accent, pal.solid);
+        let recolor = self.colors != colors;
+        if recolor {
+            self.glass.recolor(&pal)?;
+            for frame in [self.page.ring.as_ref(), self.page.body.as_ref().and_then(|b| b.ring.as_ref())].into_iter().flatten() {
+                frame.color(cx.gfx, pal.accent)?;
+            }
+            self.colors = colors;
+        }
         let key = views::key(cx.st, what);
         let mut change = views::change(&self.key, &key);
         let other = self.what != *what;
@@ -860,7 +873,7 @@ impl Surface {
             let was = std::mem::replace(&mut self.page, next);
             was.leave(out)?;
             self.old.push((was, Instant::now() + out));
-        } else if sized || other || dirty & views::topics(what) != 0 {
+        } else if recolor || sized || other || dirty & views::topics(what) != 0 {
             self.page.paint(cx, &self.glass, what, r, false)?;
         }
         self.rect = r;
@@ -873,6 +886,7 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
+        self.colors = (cx.st.pal.accent, cx.st.pal.solid);
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

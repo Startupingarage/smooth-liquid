@@ -25,22 +25,20 @@ pub enum Action {
     Dismiss,
 }
 pub const HEIGHT: f32 = 80.;
-const COUNT: usize = 6;
+const COUNT: usize = 2;
 
 fn local(i: usize) -> (Art, &'static str, Page) {
     match i % COUNT {
-        0 => (Art::Color, tr("Pick an accent with the color wheel"), Page::Look),
-        1 => (Art::Window, tr("Move or minimize Settings"), Page::General),
-        2 => (Art::Landscape, tr("Preview your wallpaper"), Page::Wall),
-        3 => (Art::Folder, tr("Frosted menus in RustyFiles"), Page::Modules),
-        4 => (Art::Dock, tr("Customize buttons and indicators"), Page::Bar),
-        _ => (Art::Meter, tr("See processes by CPU or memory"), Page::Processes),
+        0 => (Art::Window, tr("Drag Settings by the page title"), Page::General),
+        _ => (Art::Color, tr("Preview the accent as you pick it"), Page::Look),
     }
 }
 pub fn art(text: &str) -> Art {
     let t = text.to_lowercase();
     let any = |words: &[&str]| words.iter().any(|w| t.contains(*w));
-    if any(&["rustyfiles", "папк", "проводник", "folder", "file manager"]) {
+    if any(&["заголов", "title bar", "page title", "pasek tytu"]) {
+        Art::Window
+    } else if any(&["rustyfiles", "папк", "проводник", "folder", "file manager"]) {
         Art::Folder
     } else if any(&["обои", "обоев", "обоя", "wallpaper", "tapet"]) {
         Art::Landscape
@@ -81,15 +79,25 @@ pub fn paint(ui: &mut Ui, r: Rect, art: Art) {
                 p.circle(d.x, d.y, 4.6 * u, Color::from_hsl(t.to_degrees(), 0.85, 0.64));
             }
             p.circle(r.cx(), r.cy(), 5.3 * u, ui.c.accent);
+            p.fill_gradient(box_at(9., 37., 30., 5.), 2.5 * u, &[(0., rgb(0x121321)), (1., ui.c.accent)], true);
+            let d = dot(29., 39.5);
+            p.circle(d.x, d.y, 3.5 * u, ink);
+            p.circle(d.x, d.y, 2. * u, ui.c.accent);
         }
         Art::Window => {
-            p.fill(box_at(6., 9., 28., 21.), 4. * u, ink.alpha(0.35));
-            p.fill(box_at(12., 16., 30., 23.), 4. * u, rgb(0x161e38));
-            p.fill(box_at(15., 19., 24., 3.), 1.4 * u, rgb(0x79dcbf));
-            p.fill(box_at(15., 25., 6., 11.), 1.5 * u, ink.alpha(0.14));
-            for i in 0..3 {
-                p.fill(box_at(24., 25. + i as f32 * 4., if i == 2 { 8. } else { 14. }, 1.6), u, ink.alpha(0.66));
+            let accent = rgb(0x82f1ce);
+            p.fill(box_at(5., 9., 38., 30.), 6. * u, rgb(0x14203c));
+            p.fill(box_at(8., 12., 9., 24.), 3. * u, ink.alpha(0.10));
+            p.fill(box_at(10., 15., 5., 2.), u, accent);
+            p.fill(box_at(10., 20., 5., 2.), u, ink.alpha(0.42));
+            p.fill(box_at(20., 15., 7., 2.), u, ink.alpha(0.88));
+            for x in [30., 34., 38.] {
+                let d = dot(x, 16.);
+                p.circle(d.x, d.y, 1.35 * u, if x == 38. { accent } else { ink.alpha(0.72) });
             }
+            p.fill(box_at(20., 21., 19., 6.), 2. * u, ink.alpha(0.14));
+            p.fill(box_at(20., 29., 19., 5.), 2. * u, ink.alpha(0.14));
+            p.fill(box_at(32., 23., 5., 2.), u, accent);
         }
         Art::Landscape => {
             let d = dot(32., 14.);
@@ -196,6 +204,7 @@ mod tests {
     use super::*;
     #[test]
     fn no_remote_art_or_past_news() {
+        assert_eq!(art("Кнопки в заголовке окна"), Art::Window);
         assert_eq!(art("Цвет панели"), Art::Color);
         assert_eq!(art("RustyFiles — цвет"), Art::Folder);
         assert_eq!(art("https://example.org/1.png"), Art::Release);

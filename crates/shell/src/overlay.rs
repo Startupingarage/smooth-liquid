@@ -229,6 +229,7 @@ impl<'a> IntoIterator for &'a mut Screens {
 pub struct Overlay {
     pub native_page: Option<What>,
     pub minimized: bool,
+    window_shape: Option<(i32, i32, i32)>,
     pub m: Monitor,
     pub scale: f32,
     pub ctx: Ctx,
@@ -310,6 +311,7 @@ impl Overlay {
         let o = Overlay {
             native_page: None,
             minimized: false,
+            window_shape: None,
             ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
             scale,
@@ -386,6 +388,13 @@ impl Overlay {
         (self.ctx.w, self.ctx.h) = self.point(w, h);
         self.host_bounds = (0, h);
         self.dock_bounds = self.host_bounds;
+        if let Some(what) = &self.native_page {
+            let radius = if st.settings_maximized { 0 } else { (views::radius(what, self.ctx.h) * scale).round() as i32 };
+            let shape = (w, h, radius);
+            if self.window_shape != Some(shape) && win::caption::shape(self.input, w, h, radius) {
+                self.window_shape = Some(shape);
+            }
+        }
         changed
     }
 
@@ -538,6 +547,19 @@ impl Overlay {
                 }
             }
         }
+        // Windows 10 has no host backdrop brush. Let DWM composite the real
+        // windows below the bar without starting a capture or another timer.
+        if !smooth_platform::util::win11() {
+            let percent = if st.look.transparency && st.cfg.look.glass != smooth_core::config::Glass::Solid {
+                st.cfg.bar.transparency_percent()
+            } else {
+                0
+            };
+            for (_, surface) in &self.bar {
+                let closed = matches!(surface.what, What::Island(_));
+                surface.glass.set_transmission(if closed { percent } else { 0 })?;
+            }
+        }
         // A zone picker borrows space from the dock. Hide only intersecting
         // islands and keep their original layout for an immediate return.
         if st.zones.is_some() || self.tip.as_ref().is_some_and(|s| s.what == What::Zones) {
@@ -638,7 +660,12 @@ impl Overlay {
                 (None, None) => {}
             }
         }
-        if native { return Ok(()); }
+        if native {
+            if let Some(sheet) = &self.sheet {
+                win::caption::update(self.input, self.scale, &sheet.page.out.spots, self.menu.as_ref().map(|m| m.rect));
+            }
+            return Ok(());
+        }
         self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
         if self.cargo.is_none() {
             self.pictures(motion);

@@ -143,7 +143,7 @@ impl Picker {
 }
 
 // rcWork can already exclude a reserved bar. Never subtract it twice.
-fn usable(m: &util::Monitor, scale: f32, bar: &Bar, mut r: Rect) -> Rect {
+pub(crate) fn usable(m: &util::Monitor, scale: f32, bar: &Bar, mut r: Rect) -> Rect {
     if bar.hide != Hide::Always {
         let strip = (STRIP * scale).round();
         match bar.edge {

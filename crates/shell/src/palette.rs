@@ -1,10 +1,11 @@
 // Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! A picker is a draft. Dragging its controls never writes the profile or updates other processes.
 use crate::app::App;
-use crate::state::Field;
+use crate::state::{Field, State};
 use crate::views::topic;
 use smooth_compose::Bitmap;
 use smooth_core::color::{rgb, Color, Palette};
+use smooth_core::config::{Glass, Theme};
 use smooth_core::Rect;
 use std::rc::Rc;
 
@@ -32,6 +33,7 @@ pub struct Picker {
     pub target: Target,
     pub wheel: Rc<Bitmap>,
     pub valid: bool,
+    pub preview: Option<Color>,
     h: f32,
     s: f32,
     pub value: f32,
@@ -80,7 +82,7 @@ fn wheel() -> Rc<Bitmap> {
 
 impl Picker {
     pub fn new(target: Target, c: Color) -> Self {
-        let mut picker = Self { target, wheel: wheel(), valid: true, h: 0., s: 0., value: 1. };
+        let mut picker = Self { target, wheel: wheel(), valid: true, preview: None, h: 0., s: 0., value: 1. };
         picker.from_color(c);
         picker
     }
@@ -91,6 +93,15 @@ impl Picker {
     }
     pub fn color(&self) -> Color {
         hsv(self.h, self.s, self.value)
+    }
+    pub fn brightest(&self) -> Color {
+        hsv(self.h, self.s, 1.)
+    }
+    fn sample(&mut self) {
+        // Match the exact 8-bit RGB that Apply will persist.
+        let c = self.color();
+        let byte = |v: f32| (v * 255.).round() / 255.;
+        self.preview = Some(Color { r: byte(c.r), g: byte(c.g), b: byte(c.b), a: 1. });
     }
     pub fn position(&self, area: Rect) -> (f32, f32) {
         let t = self.h.to_radians();
@@ -129,7 +140,46 @@ pub fn palette(dark: bool, accent: Color, tint: f32, solid: Option<Color>) -> Pa
     p
 }
 
+impl State {
+    /// Resolve the same colors for a draft and a committed profile. Other
+    /// processes only receive the committed palette, even on a delayed sync.
+    pub fn theme_colors(&self, draft: bool) -> Palette {
+        let look = &self.cfg.look;
+        let dark = match look.theme {
+            Theme::Dark => true,
+            Theme::Light => false,
+            Theme::Auto => self.look.dark,
+        };
+        let sample = self.color_picker.as_ref().filter(|_| draft).and_then(|p| Some((p.target, p.preview?)));
+        let accent = match sample {
+            Some((Target::Accent, color)) => color,
+            _ if look.accent == "windows" => self.look.accent.map(|c| smooth_core::color::readable(rgb(c))).unwrap_or(self.accent),
+            _ => Color::parse(&look.accent).unwrap_or(self.accent),
+        };
+        let solid = if self.look.transparency && look.glass != Glass::Solid {
+            None
+        } else if let Some((Target::Panel, color)) = sample {
+            Some(color)
+        } else {
+            Color::parse(&look.panel_color)
+        };
+        let p = palette(dark, accent, look.tint, solid);
+        if look.glass == Glass::Widgets {
+            p.for_widgets()
+        } else {
+            p
+        }
+    }
+}
+
 impl App {
+    pub fn drop_color_preview(&mut self) {
+        if self.st.color_picker.take().is_some() {
+            self.st.pal = self.st.theme_colors(false);
+            self.dirty |= topic::VIEW;
+        }
+    }
+
     pub fn color_action(&mut self, action: Action) {
         self.set_field(None);
         match action {
@@ -167,6 +217,7 @@ impl App {
                 });
             }
         }
+        self.st.pal = self.st.theme_colors(true);
         self.dirty |= topic::VIEW;
     }
     pub fn color_input(&mut self) {
@@ -175,6 +226,8 @@ impl App {
             p.valid = c.is_some();
             if let Some(c) = c {
                 p.from_color(c);
+                p.preview = Some(c);
+                self.st.pal = self.st.theme_colors(true);
             }
             self.dirty |= topic::EDIT;
         }
@@ -188,7 +241,9 @@ impl App {
                 p.value = v.clamp(0., 1.);
             }
             p.valid = true;
+            p.sample();
             self.st.drafts.entry(Field::Hex).or_default().set(&p.color().hex());
+            self.st.pal = self.st.theme_colors(true);
             self.dirty |= topic::EDIT;
         }
     }
@@ -213,6 +268,57 @@ mod tests {
             assert_eq!(parse(s), None, "{s}")
         }
     }
+    #[test]
+    fn dragging_previews_the_same_accent_as_apply_without_touching_the_profile() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: Some(0x4466ee) };
+        let mut st = State::new(Default::default(), look);
+        for dark in [true, false] {
+            st.look.dark = dark;
+            st.cfg.look.theme = Theme::Auto;
+            for saved in ["", "windows", "#4ade80"] {
+                st.cfg.look.accent = saved.into();
+                let original = st.cfg.clone();
+                let base = st.theme_colors(false);
+                st.color_picker = Some(Picker::new(Target::Accent, base.accent));
+                assert_eq!(base, st.theme_colors(true));
+                for (x, y, v) in [(97., 48., 1.), (50., 50., 0.), (22., 30., 0.9), (50., 50., 1.)] {
+                    let p = st.color_picker.as_mut().unwrap();
+                    p.point(smooth_core::rect(0., 0., 100., 100.), x, y);
+                    p.value = v;
+                    p.sample();
+                    let hex = p.color().hex();
+                    let preview = st.theme_colors(true);
+                    assert_ne!(preview, base);
+                    assert_eq!(base, st.theme_colors(false));
+                    assert!(st.cfg == original);
+                    st.cfg.look.accent = hex;
+                    assert_eq!(preview, st.theme_colors(false));
+                    st.cfg = original.clone();
+                }
+                st.color_picker = None;
+                assert_eq!(base, st.theme_colors(true));
+            }
+        }
+    }
+
+    #[test]
+    fn panel_color_preview_keeps_the_accent_and_restores_the_original() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.cfg.look.glass = Glass::Solid;
+        st.cfg.look.accent = "#ffffff".into();
+        st.cfg.look.panel_color = "#15161c".into();
+        let base = st.theme_colors(false);
+        let mut p = Picker::new(Target::Panel, parse("#232840").unwrap());
+        p.sample();
+        st.color_picker = Some(p);
+        assert_eq!(st.theme_colors(true).solid.hex(), "#232840");
+        assert_eq!(st.theme_colors(true).accent, base.accent);
+        assert_eq!(st.theme_colors(false), base);
+        st.color_picker = None;
+        assert_eq!(st.theme_colors(true), base);
+    }
+
     #[test]
     fn all_swatch_pairs_keep_controls_visible() {
         for dark in [false, true] {

@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
@@ -110,7 +110,7 @@ impl App {
             // Letting go ourselves also reports this, perhaps after the next press.
             Ev::Lost if !win::captured() => self.let_go(),
             Ev::Wheel(h, d, x, y) => self.wheel(h, d, x, y),
-            Ev::Key(k) => self.key_down(k),
+            Ev::Key { code, ctrl, shift, alt } => self.key_down(code, ctrl, shift, alt),
             Ev::Char(c) => self.typed(c),
             _ => {}
         }
@@ -624,6 +624,12 @@ impl App {
             Slide::Frame(axis) => self.scene_adjust(*axis, v),
             Slide::Value => self.color_drag(None, v),
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::BarTransparency => {
+                let value = (v * Bar::TRANSPARENCY_MAX as f32).round() as u8;
+                if value != self.st.cfg.bar.transparency_percent() {
+                    self.set(|c| c.bar.win10_transparency = Some(value));
+                }
+            }
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
@@ -779,9 +785,6 @@ impl App {
         self.st.drafts[&f].text != before
     }
     pub fn typed(&mut self, c: char) {
-        if c.is_control() || win::held(VK_CONTROL) && !win::held(VK_MENU) {
-            return;
-        }
         if self.shown.menu.is_some() {
             return;
         }
@@ -815,9 +818,8 @@ impl App {
 
     // The keyboard.
 
-    fn key_down(&mut self, k: u16) {
+    fn key_down(&mut self, k: u16, ctrl: bool, shift: bool, alt: bool) {
         let k = VIRTUAL_KEY(k);
-        let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
         if self.shown.panel.is_none() && self.shown.menu.is_none() {
             return;
         }
@@ -853,7 +855,7 @@ impl App {
                 }
                 return;
             }
-            VK_LEFT | VK_RIGHT if !menu && win::held(VK_MENU) && self.panel() == Some(&What::Files) => return self.file_action(crate::files::Action::History(k == VK_RIGHT)),
+            VK_LEFT | VK_RIGHT if !menu && alt && self.panel() == Some(&What::Files) => return self.file_action(crate::files::Action::History(k == VK_RIGHT)),
             VK_F5 if !menu && self.panel() == Some(&What::Files) => return self.file_action(crate::files::Action::Refresh),
             _ if self.clips_key(k, ctrl) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),

@@ -1,4 +1,4 @@
-// Smooth Liquid. Added by Startupingarage on 2026-12-28. See CHANGES.md.
+// Smooth Liquid. Added by Startupingarage on 2026-12-29. See CHANGES.md.
 //! File window from the pinned RustyFiles sources or portable release. Only the manager is
 //! bundled. DirectLook runs the same executable with --directlook.
 mod load;
@@ -53,7 +53,7 @@ impl Options {
         use smooth_core::i18n;
         let cfg = &app.st.cfg;
         Self {
-            palette: app.st.pal,
+            palette: app.st.theme_colors(false),
             font: cfg.look.font.clone(),
             revision: LAST_STYLE.fetch_add(1, Ordering::Relaxed) + 1,
             language: if i18n::russian() {

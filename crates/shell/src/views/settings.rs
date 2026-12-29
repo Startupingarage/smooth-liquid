@@ -80,7 +80,22 @@ pub fn draw(ui: &mut Ui, p: Page) {
     ui.p.fill(rect(a.x, a.y + 16.0, 1.0, a.h - 32.0), 0.0, c.line);
     let mut a = a.inset(if rail { 14. } else { 26. }, 16.0);
     let mut head = a.cut_top(42.0);
-    if ui.ctx.monitor != crate::overlay::PREFERENCES {
+    if ui.ctx.monitor == crate::overlay::PREFERENCES {
+        use crate::win::caption::Command::*;
+        let zoom = if ui.st.settings_maximized {
+            (Restore, tr("Restore window"), '\u{E923}')
+        } else {
+            (Maximize, tr("Maximize"), '\u{E922}')
+        };
+        let mut controls = head.cut_right(114.);
+        head.cut_right(12.);
+        for (command, label, glyph) in [(Minimize, tr("Minimize"), '\u{E921}'), zoom, (Close, tr("Close"), g::CLOSE)] {
+            let r = controls.cut_left(38.).center(34., 34.);
+            ui.p.fill(r.center(30., 30.), 15., c.card);
+            ui.p.icon(glyph, r, 12., c.text);
+            ui.spot(r, label, 17., Act::Caption(command)).tip = Some(label.into());
+        }
+    } else {
         ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
     }
     ui.text(page(p).1, head, 20.0, 600, c.text);
@@ -474,6 +489,17 @@ fn glass_presets(l: &mut List) {
     }
 }
 
+fn bar_transparency(l: &mut List) {
+    let label = tr("Bar transparency");
+    let width = (l.a.w * 0.43).min(230.);
+    if let Some(q) = l.row(label, tr("Show windows through the bar. Icons and text stay opaque."), width) {
+        let value = l.ui.st.cfg.bar.transparency_percent();
+        let slider = rect(q.right() - width + 6., q.cy() - 15., width - 49., 30.);
+        l.ui.slider(slider, value as f32 / Bar::TRANSPARENCY_MAX as f32, None, label, Slide::BarTransparency);
+        l.ui.right(&format!("{value}%"), rect(q.right() - 42., q.y, 42., q.h), 12.5, 500, l.ui.c.text);
+    }
+}
+
 fn tint(l: &mut List) {
     let width = ((l.a.w - 2. * ROW_PAD) * 0.42).min(230.);
     if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), width) {
@@ -586,6 +612,9 @@ fn rows(l: &mut List, p: Page) {
         Page::Look => {
             accent(l);
             glass_presets(l);
+            if !smooth_platform::util::win11() && st.look.transparency && cfg.look.glass != Glass::Solid {
+                bar_transparency(l);
+            }
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             let host = smooth_platform::util::win11();
             let wallpaper_only = std::env::var_os("SMOOTH_NO_GPU").is_some();
@@ -922,7 +951,8 @@ fn accent(l: &mut List) {
     use crate::palette::{Action, Target, SWATCHES};
     use smooth_core::color::{rgb,Color};
     let st = l.ui.st;
-    let cur = st.cfg.look.accent.as_str();
+    let sampled = st.color_picker.as_ref().filter(|p| p.target == Target::Accent).and_then(|p| p.preview).map(|c| c.hex());
+    let cur = sampled.as_deref().unwrap_or(&st.cfg.look.accent);
     let c = l.ui.c;
     let cols = if l.a.w < 324. { 5 } else { 10 };
     let area = l.a.cut_top(62. + 33. * (SWATCHES.len() / cols) as f32).inset(0., 3.);
@@ -1035,7 +1065,20 @@ fn picker(l:&mut List,target:crate::palette::Target){
     ui.right(&format!("{:.0}%",p.value*100.),lbl.cut_right(42.),12.,500,c.dim);
     ui.text(tr("Brightness"),lbl,12.,500,c.dim);
     let slider=r.cut_top(28.);
-    ui.slider(slider,p.value,None,tr("Brightness"),Slide::Value);
+    // The full gradient and the marker share the slider's pointer geometry.
+    let track = slider.inset(0., 4.);
+    let pad = slider.h * 0.5;
+    let stop = pad / slider.w;
+    ui.p.fill_gradient(track, track.h * 0.5, &[(0., Color::BLACK), (stop, Color::BLACK), (1. - stop, p.brightest()), (1., p.brightest())], true);
+    ui.p.stroke(track, track.h * 0.5, 0.8, c.text.alpha(0.18));
+    let x = slider.x + pad + p.value * (slider.w - slider.h);
+    ui.p.circle(x, slider.cy(), 11.5, Color::BLACK.alpha(0.64));
+    ui.p.circle(x, slider.cy(), 10., Color::WHITE);
+    ui.p.circle(x, slider.cy(), 7.5, p.color());
+    let s = ui.spot(slider, tr("Brightness"), pad, Act::Slide(Slide::Value));
+    s.role = Role::Slider;
+    s.value = p.value;
+    s.glow = None;
     r.cut_top(10.);
     let mut buttons=r.cut_top(32.);
     let each=(buttons.w-6.)/2.;

@@ -12,8 +12,7 @@ use crate::views::topic;
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
-use smooth_core::color::Color;
-use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -833,6 +832,11 @@ impl App {
             Ev::WindowLayout(h) => {
                 if let Some(s) = self.screens.preferences.as_mut().filter(|s| s.input == h) {
                     let old_scale = s.scale;
+                    let maximized = win::preferences_maximized(h);
+                    if self.st.settings_maximized != maximized {
+                        self.st.settings_maximized = maximized;
+                        self.dirty |= topic::VIEW;
+                    }
                     if s.position(&self.st) {
                         if old_scale != s.scale {
                             let solid = !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid;
@@ -1346,16 +1350,6 @@ impl App {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
         let lang = cfg.general.language;
         smooth_core::i18n::set_language(lang == Lang::Pl || (lang == Lang::Auto && sys.polish), lang == Lang::Ru || (lang == Lang::Auto && util::russian_ui()));
-        let dark = match cfg.look.theme {
-            Theme::Dark => true,
-            Theme::Light => false,
-            Theme::Auto => sys.dark,
-        };
-        let accent = match cfg.look.accent.as_str() {
-            "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
-            c => Color::parse(c),
-        };
-        let accent = accent.unwrap_or(self.st.accent);
         self.motion = Motion {
             style: if cfg.look.style == MotionStyle::Calm { Style::Calm } else { Style::Springy },
             speed: match cfg.look.speed {
@@ -1365,11 +1359,7 @@ impl App {
             },
             reduced: !sys.animations,
         };
-        let solid = (!sys.transparency || cfg.look.glass == Glass::Solid).then(|| Color::parse(&cfg.look.panel_color)).flatten();
-        self.st.pal = crate::palette::palette(dark, accent, cfg.look.tint, solid);
-        if cfg.look.glass == Glass::Widgets {
-            self.st.pal = self.st.pal.for_widgets();
-        }
+        self.st.pal = self.st.theme_colors(true);
         if !self.run.hands_off {
             self.later(Tick::FileTheme, 600);
         }
@@ -1583,6 +1573,8 @@ impl App {
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
+        // Trial mode and an auto-hiding bar may not reserve a system appbar.
+        win::caption::work_areas(&self.screens, &c.bar);
     }
 
     pub fn refresh_apps(&mut self) {
@@ -1892,11 +1884,12 @@ impl App {
         if self.hover.is_some_and(|p| p.0 == h) { self.hover = None; }
         if self.pointer.is_some_and(|p| p.0 == h) { self.pointer = None; }
         self.screens.preferences = None;
+        self.st.settings_maximized = false;
         self.st.processes.clear();
         self.st.drafts.remove(&Field::Process);
         self.st.studio.reset();
         self.trim_gallery();
-        self.st.color_picker = None;
+        self.drop_color_preview();
         self.dirty |= topic::VIEW;
     }
 
@@ -1919,7 +1912,7 @@ impl App {
         let h = window.input;
         self.resume_preferences();
         if fresh || changed {
-            self.st.color_picker = None;
+            self.drop_color_preview();
             self.prepare(&what);
         }
         if fresh {
@@ -3134,7 +3127,7 @@ fn win_panels_over_fullscreen() -> Result<()> {
                 for (dark, glass, accent, material) in [(false, Glass::Solid, "#28469a", "solid"), (true, Glass::Widgets, "#df7461", "acrylic")] {
                     let before = reloads();
                     a.st.cfg.look.glass = glass;
-                    a.st.cfg.look.theme = if dark { Theme::Dark } else { Theme::Light };
+                    a.st.cfg.look.theme = if dark { smooth_core::config::Theme::Dark } else { smooth_core::config::Theme::Light };
                     a.st.cfg.look.accent = accent.into();
                     a.st.cfg.look.font = "Calibri".into();
                     a.st.cfg.modules.file_glass = smooth_core::config::FileGlass::Live;

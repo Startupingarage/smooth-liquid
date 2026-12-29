@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! Windows and their messages. A window procedure only writes down what happened; the program
 //! reads it later, so nothing is ever called back in the middle of something else.
 use smooth_platform::util::{hwnd, id};
@@ -34,7 +34,7 @@ pub enum Ev {
     /// The mouse was taken away in the middle of a drag.
     Lost,
     Wheel(isize, i32, i32, i32),
-    Key(u16),
+    Key { code: u16, ctrl: bool, shift: bool, alt: bool },
     Char(char),
     Active(isize, bool),
     WindowLayout(isize),
@@ -238,7 +238,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
             WM_KEYDOWN | WM_SYSKEYDOWN => {
-                push(Ev::Key(w.0 as u16));
+                // The app drains the Windows queue before consuming these events. A fast
+                // chord can already be released by then, e.g. Ctrl+A before a new HEX value.
+                push(Ev::Key { code: w.0 as u16, ctrl: held(VK_CONTROL), shift: held(VK_SHIFT), alt: held(VK_MENU) });
                 // Alt+F4 must reach nobody, F10 must not open a menu.
                 if m == WM_KEYDOWN {
                     return LRESULT(0);
@@ -253,7 +255,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let pair = [HIGH.take(), u];
                     let s = if (0xDC00..0xE000).contains(&u) { &pair[..] } else { &pair[1..] };
                     if let Some(Ok(c)) = char::decode_utf16(s.iter().copied()).next() {
-                        push(Ev::Char(c));
+                        if !c.is_control() && (!held(VK_CONTROL) || held(VK_MENU)) {
+                            push(Ev::Char(c));
+                        }
                     }
                 }
             }
@@ -321,12 +325,51 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
 
 const PREFERENCES: PCWSTR = w!("SmoothLiquidSettings");
 
-// Keep the non-client area native. Windows handles caption dragging, Snap,
-// resizing, the system menu, Alt+Tab and taskbar restore at the current DPI.
+pub mod caption;
+
+pub fn preferences_maximized(window: isize) -> bool {
+    unsafe { IsZoomed(hwnd(window)).as_bool() }
+}
+
+// Keep the overlapped style for Alt+Tab, the system menu and native drags.
+// Liquid paints the controls in the page header instead of a second title bar.
 unsafe extern "system" fn prefs_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     unsafe {
         match m {
+            WM_NCCALCSIZE if l.0 != 0 => {
+                // Both RECT and NCCALCSIZE_PARAMS start with the proposed bounds.
+                caption::client_area(h, &mut *(l.0 as *mut RECT));
+                LRESULT(0)
+            }
+            WM_NCHITTEST => LRESULT(caption::hit(h, l) as isize),
+            WM_NCPAINT => LRESULT(0),
+            WM_NCACTIVATE => DefWindowProcW(h, m, w, LPARAM(-1)),
+            WM_NCLBUTTONDBLCLK if w.0 == HTCAPTION as usize => {
+                let cmd = if IsZoomed(h).as_bool() { caption::Command::Restore } else { caption::Command::Maximize };
+                caption::send(id(h), cmd);
+                LRESULT(0)
+            }
+            WM_NCMOUSEMOVE if w.0 == HTMAXBUTTON as usize => {
+                caption::zoom_pointer(h, m, l);
+                DefWindowProcW(h, m, w, l)
+            }
+            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK | WM_NCLBUTTONUP if w.0 == HTMAXBUTTON as usize => {
+                caption::zoom_pointer(h, m, l);
+                LRESULT(0)
+            }
+            WM_NCMOUSELEAVE | WM_NCMOUSEMOVE => {
+                caption::leave_zoom(h);
+                DefWindowProcW(h, m, w, l)
+            }
+            WM_MOUSEMOVE => {
+                caption::leave_zoom(h);
+                proc(h, m, w, l)
+            }
+            WM_NCDESTROY => {
+                caption::forget(id(h));
+                DefWindowProcW(h, m, w, l)
+            }
             WM_CLOSE => {
                 push(Ev::WindowClose(id(h)));
                 LRESULT(0)
@@ -361,14 +404,16 @@ unsafe extern "system" fn prefs_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
 pub fn preferences(m: &smooth_platform::util::Monitor, scale: f32, dark: bool) -> Result<isize> {
     use crate::views::settings;
     let r = smooth_platform::wins::work_area(m.id).unwrap_or_else(|| smooth_core::rect(m.x as f32, m.y as f32, m.w as f32, m.h as f32));
-    let width = ((settings::W + 16.) * scale).min(r.w * 0.96);
-    let height = ((settings::H + 40.) * scale).min(r.h * 0.94);
+    let r = caption::room(m.id, r);
+    let width = (settings::W * scale).min(r.w * 0.96);
+    let height = (settings::H * scale).min(r.h * 0.94);
     unsafe {
         let hi = GetModuleHandleW(None)?;
         let h = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP, PREFERENCES, w!("Smooth Liquid"),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, (r.cx() - width * 0.5).round() as i32, (r.cy() - height * 0.5).round() as i32,
             width.round() as i32, height.round() as i32, None, None, Some(hi.into()), None)?;
         style_preferences(id(h), dark);
+        let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         Ok(id(h))
     }
 }
@@ -383,6 +428,8 @@ pub fn style_preferences(h: isize, dark: bool) {
         if smooth_platform::util::win11() {
             let yes = BOOL(1);
             let _ = DwmSetWindowAttribute(hwnd(h), DWMWA_USE_HOSTBACKDROPBRUSH, &yes as *const _ as _, 4);
+            let _ = DwmSetWindowAttribute(hwnd(h), DWMWA_BORDER_COLOR, &DWMWA_COLOR_NONE as *const _ as _, 4);
+            let _ = DwmSetWindowAttribute(hwnd(h), DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND as *const _ as _, 4);
         }
     }
 }

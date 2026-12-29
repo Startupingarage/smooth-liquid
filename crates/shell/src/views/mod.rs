@@ -287,6 +287,28 @@ mod tests {
             start_catalogue_replaces_pins_in_place(&gfx, State::new(Default::default(), look), ctx);
             update_settings_opt_in_and_out(&gfx, &mut st, ctx);
             background_expands_in_place_and_keeps_pin_separate(&gfx, &mut st, ctx);
+            // The caption belongs to the standalone Settings surface only.
+            {
+                use crate::win::caption::Command::*;
+                let mut local = State::new(Default::default(), look);
+                for (w, h) in [(564., 485.), (902., 712.), (1600., 900.)] {
+                    for zoom in [true, false] {
+                        local.settings_maximized = zoom;
+                        let native = Ctx { w, h, monitor: crate::overlay::PREFERENCES, ..ctx };
+                        let page = What::Settings(Page::Updates);
+                        let items = spots(&gfx, &local, native, &page);
+                        let commands: Vec<_> = items.iter().filter_map(|s| match s.act {
+                            Act::Caption(cmd) => {
+                                assert!(s.r.y >= 12. && s.r.bottom() <= 58. && s.tip.as_ref() == Some(&s.label));
+                                Some(cmd)
+                            }
+                            _ => None,
+                        }).collect();
+                        assert_eq!(commands, [Minimize, if zoom { Restore } else { Maximize }, Close]);
+                        assert!(!items.iter().any(|s| matches!(s.act, Act::Close)));
+                    }
+                }
+            }
             input_language_keeps_the_clock_still(&gfx, &mut st, ctx);
             zone_controls(&gfx, State::new(Default::default(), look), ctx);
             calendar_follows_the_clock_without_covering_the_bar(&gfx, &mut st, ctx);

@@ -275,6 +275,9 @@ pub struct Bar {
     pub files_button: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
+    /// Real transmission of the collapsed bar on Windows 10, independent of wallpaper tint.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub win10_transparency: Option<u8>,
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
@@ -312,6 +315,11 @@ impl Bar {
 impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const TRANSPARENCY_MAX: u8 = 35;
+
+    pub fn transparency_percent(&self) -> u8 {
+        self.win10_transparency.unwrap_or(22).min(Self::TRANSPARENCY_MAX)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -511,6 +519,7 @@ impl Default for Bar {
             reserve_space: false,
             files_button: true,
             icon_size: 26.0,
+            win10_transparency: None,
             magnify: true,
             middle_click_closes: false,
             labels: true,
@@ -650,6 +659,7 @@ impl Config {
         if self.look.glass_preset.mix().is_some_and(|mix| mix != self.glass_mix()) {
             self.look.glass_preset = GlassPreset::Custom;
         }
+        self.bar.win10_transparency = self.bar.win10_transparency.map(|v| v.min(Bar::TRANSPARENCY_MAX));
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -733,6 +743,19 @@ mod tests {
         assert_eq!(saved.bar, c.bar);
         assert_eq!(saved.bar.edge, Edge::Top);
         assert!(saved.bar.labels);
+    }
+
+    #[test]
+    fn bar_transparency_is_optional_bounded_and_independent_of_glass_presets() {
+        let c = Config::parse("[bar]\nicon_size = 27.0");
+        assert_eq!(c.bar.transparency_percent(), 22);
+        assert!(!toml::to_string(&c).unwrap().contains("win10_transparency"));
+        let mut c = Config::parse("[bar]\nwin10_transparency = 90");
+        assert_eq!(c.bar.win10_transparency, Some(Bar::TRANSPARENCY_MAX));
+        c.bar.win10_transparency = Some(0);
+        c.set_glass_preset(GlassPreset::Economy);
+        c.set_glass_preset(GlassPreset::Liquid);
+        assert_eq!(Config::parse(&toml::to_string(&c).unwrap()).bar.transparency_percent(), 0);
     }
 
     #[test]
