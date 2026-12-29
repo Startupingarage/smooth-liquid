@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-30. See CHANGES.md.
 // Smooth Liquid. Added by Startupingarage on 2026-12-27. See CHANGES.md.
 //! Offline feature tour. Only the test target links this renderer. All data
 //! comes from demo(), supplied backgrounds and the isolated manager fixture.
@@ -14,7 +14,7 @@ const H: u32 = 1080;
 const CTX: Ctx = Ctx { apps: 8, monitor: 1, w: 1440., h: 960. };
 const MINT: Color = rgb(0x66f5ae);
 const PAPER: Color = rgb(0xf8fcff);
-const DURATION: u32 = 32;
+const DURATION: u32 = 16;
 
 fn unit(t: f32) -> f32 {
     t.clamp(0., 1.)
@@ -44,17 +44,6 @@ fn travel(t: f32) -> f32 {
     ease(t, [0.77, 0., 0.175, 1.])
 }
 
-fn focus(p: &Painter, t: f32, x: f32, y: f32, c: Color) {
-    if !(-0.45..0.55).contains(&t) {
-        return;
-    }
-    let a = appear(t + 0.45) * (1. - unit((t - 0.18) / 0.37));
-    let r = 18. - 6. * appear(t + 0.16) + 22. * appear(t);
-    p.circle(x, y, r, c.alpha(0.18 * a));
-    p.stroke(rect(x - r, y - r, 2. * r, 2. * r), r, 3., c.alpha(0.94 * a));
-    p.circle(x, y, 5., PAPER.alpha(a));
-}
-
 fn copy_at(p: &mut Painter, s: &State, x: f32, y: f32, lines: &[(&str, f32, u16, Color)], t: f32) {
     let ui = Ui::new(p, s, CTX);
     let mut at = y;
@@ -78,6 +67,7 @@ fn scene(dark: bool, accent: Color, cover: &Rc<Bitmap>) -> State {
     s.cfg.bar.order = Config::default().bar.order;
     s.cfg.bar.files_button = true;
     s.cfg.general.name = "Ада".into();
+    s.cfg.general.dismissed_news = env!("CARGO_PKG_VERSION").into();
     s.user = s.cfg.general.name.clone();
     s.code = None;
     s.tab = Tab::Todo;
@@ -227,45 +217,37 @@ fn pointer(p: &Painter, x: f32, y: f32, alpha: f32, press: f32) {
     ARROW.with(|pic| p.image(pic, rect(x - 4. * k, y - 4. * k, 40. * k, 44. * k), 0., alpha));
 }
 
-// The four cells assemble in reading order. Their final sizes and colors
-// match welcome::mark. This lives in the offline test renderer only.
-fn assemble(p: &Painter, s: &State, b: Rect, t: f32, alpha: f32) {
+// Match welcome::mark on the fully visible first and last frames.
+fn mark(p: &Painter, s: &State, b: Rect, alpha: f32) {
     let u = b.w * 0.46;
     let c = &s.pal;
     let pale = c.accent.mix(c.text, 0.55);
     for (i, col) in [c.accent, pale, pale, c.accent].into_iter().enumerate() {
-        let a = appear(t - i as f32 * 0.055);
         let (x, y) = ((i % 2) as f32, (i / 2) as f32);
-        let tile = rect(b.x + x * (b.w - u), b.y + y * (b.w - u), u, u).offset((x - 0.5) * 55. * (1. - a), (y - 0.5) * 55. * (1. - a));
-        let k = 0.93 + 0.07 * a;
-        p.fill(tile.center(u * k, u * k), u * 0.38, col.alpha(alpha * a));
+        p.fill(rect(b.x + x * (b.w - u), b.y + y * (b.w - u), u, u), u * 0.38, col.alpha(alpha));
     }
 }
 
+// Screen changes are on the 15 fps grid shared by the movie and its WebP.
+const PILL_CHANGES: [f32; 3] = [35. / 15., 47. / 15., 59. / 15.];
+const CUTS: [f32; 8] = [65. / 15., 88. / 15., 111. / 15., 131. / 15., 171. / 15., 196. / 15., 211. / 15., 228. / 15.];
+
 // One uninterrupted move from an overview of the bar into the live capsule.
 fn opening(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
-    let dive = travel((t - 1.42) / 0.96);
-    let arrive = travel((t - 4.91) / 0.96);
+    let dive = travel((t - 20. / 15.) / 0.50);
+    let arrive = travel((t - 3.86) / 0.39);
     let pos = lerp(960., 1358., arrive);
-    let y = lerp(636., 154., arrive);
-    let backdrop = background(g, wall, 0.26 + arrive * 0.15, 1. + dive * 0.14 + 0.025 * t, false);
+    let y = lerp(605., 154., arrive);
+    let backdrop = background(g, wall, 0.35 + arrive * 0.06, 1. + dive * 0.14 + 0.025 * t, false);
     s.events.clear();
     s.stats.cpu = 0.22 + 0.043 * (t * 2.7).cos();
     s.stats.mem_used = 12 << 30;
-    let mode = if t < 2.89 {
-        "pill-music"
-    } else if t < 3.96 {
-        "pill-volume"
-    } else if t < 5.13 {
-        "pill-timer"
-    } else {
-        "pill-idle"
-    };
+    let mode = ["pill-music", "pill-volume", "pill-timer", "pill-idle"][PILL_CHANGES.iter().filter(|&&at| t >= at).count()];
     let w = pick(s, mode).unwrap().remove(0);
     if let Some(ref mut timer) = s.timer {
-        timer.ends = Instant::now() + Duration::from_secs_f32(1440. - (t - 3.96));
+        timer.ends = Instant::now() + Duration::from_secs_f32(1440. - (t - PILL_CHANGES[1]));
     }
-    s.sound.volume = 0.19 + 0.61 * travel((t - 2.94) / 0.88);
+    s.sound.volume = 0.19 + 0.61 * travel((t - PILL_CHANGES[0] - 0.06) / 0.52);
     s.sound.muted = false;
     if let Some(ref mut track) = s.track {
         track.title = "Liquid".into();
@@ -273,11 +255,11 @@ fn opening(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
     }
     let islands = [Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Status];
     let span = islands.iter().map(|&i| views::size(s, &g.shared, CTX, &What::Island(i)).0).sum::<f32>() + 48.;
-    let resting = 1702. / span;
+    let resting = 1748. / span;
     let closed = views::size(s, &g.shared, CTX, &w).0;
     let k = lerp(lerp(resting, 4.14, dive), 2.29, arrive);
     let cx = lerp((1920. - resting * span) * 0.5 + resting * closed * 0.5, pos, dive);
-    let cy = lerp(674., y, dive);
+    let cy = lerp(666., y, dive);
     let mut list = vec![Pane::new(g, s, w, cx, cy, k)];
     let mut x = cx + k * (closed * 0.5 + 12.);
     for &island in &islands[1..] {
@@ -299,114 +281,88 @@ fn opening(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
         let title = "Smooth Liquid";
         let left = (1920. - p.measure(title, 112., 695) - 155.) / 2.;
         let top = 289. - 74. * dive;
-        assemble(p, s, rect(left, top + 22., 110., 110.), t, show);
+        mark(p, s, rect(left, top + 22., 110., 110.), show);
         let ui = Ui::new(p, s, CTX);
-        ui.text(title, rect(left + 155., top + 26. * (1. - appear(t - 0.13)), 1320., 148.), 112., 695, PAPER.alpha(appear(t - 0.13) * show));
-        ui.center("Панель для Windows 10 и 11", rect(0., top + 165., 1920., 76.), 46., 490, PAPER.alpha(0.94 * show * appear(t - 0.32)));
-        let cap = unit((dive - 0.44) * 2.) * (1. - appear(t - 4.96));
+        ui.text(title, rect(left + 155., top, 1320., 148.), 112., 695, PAPER.alpha(show));
+        ui.center("Панель задач для Windows 10 и 11", rect(0., top + 165., 1920., 76.), 46., 490, PAPER.alpha(0.94 * show));
+        let cap = unit((dive - 0.44) * 2.) * (1. - appear(t - 3.84));
         ui.center("Музыка, громкость и таймер", rect(0., 267. + 14. * (1. - cap), 1920., 112.), 73., 640, PAPER.alpha(cap));
-        let change = [2.89, 3.96, 5.13].iter().map(|c| unit(1. - (t - c).abs() / 0.155)).fold(0., f32::max);
         for (i, (pane, photo)) in list.iter().zip(&photos).enumerate() {
-            let alpha = appear(t - 0.19 - i as f32 * 0.063);
             if i == 0 {
-                let b = pane.bounds;
-                let k = 0.95 + 0.05 * alpha - 0.025 * change;
-                p.image(photo, b.center(b.w * k, b.h * k), b.h * 0.5 * k, alpha * (1. - 0.42 * change));
+                p.image(photo, pane.bounds, pane.bounds.h * 0.5, 1.);
             } else {
-                composite(p, pane, photo, alpha * (1. - appear(t - 1.31)));
+                composite(p, pane, photo, 1. - unit((t - 20. / 15.) / 0.11));
             }
         }
-        let a = appear(t - 4.99);
-        pointer(p, lerp(1567., cx + 86., arrive), lerp(828., cy + 4., arrive), a, t - 5.86);
+        let a = appear(t - 3.91);
+        pointer(p, lerp(1567., cx + 86., arrive), lerp(828., cy + 4., arrive), a, t - CUTS[0] + 0.07);
     })
 }
 
-// The still for the README uses the four optional modules in one frame.
-fn poster(g: &Gfx, s: &mut State, wall: &Bitmap) -> Vec<u8> {
-    let drift: f32 = 0.;
-    let home = pick(s, "activity-all").unwrap().remove(0);
-    s.stats.mem_used = 12 << 30;
-    s.stats.cpu = 0.19 + 0.065 * (drift * 10.).sin();
-    let backdrop = background(g, wall, 0.76, 1.02 + 0.062 * drift, true);
-    let list = [Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Status];
-    let length = list.iter().map(|&i| views::size(s, &g.shared, CTX, &What::Island(i)).0).sum::<f32>() + 4. * 13.;
-    let scale = (1712. / length).min(2.15);
-    let mut x = (W as f32 - length * scale) / 2.;
-    let mut row = Vec::new();
-    for i in list {
-        let w = What::Island(i);
-        let width = views::size(s, &g.shared, CTX, &w).0 * scale;
-        row.push(Pane::new(g, s, w, x + width / 2., 105., scale));
-        x += width + 13. * scale;
-    }
-    let (hw, hh) = views::size(s, &g.shared, CTX, &home);
-    let k = (839. / hh).min(730. / hw);
-    row.push(Pane::new(g, s, home, 1400. + 24. * drift, 592. - 10. * drift, k));
-    let plates = surface(g, &backdrop, &row, s);
-    let photos: Vec<_> = row.iter().zip(plates).map(|(pane, lens)| pane.image(g, s, &lens, drift * 3.)).collect();
-    paint(g, &backdrop, |p| {
-        let ui = Ui::new(p, s, CTX);
-        let x = 119. + 15. * drift;
-        views::welcome::mark(&ui, rect(x, 281., 76., 76.));
-        ui.text("Windows 10  /  11", rect(x + 103., 280., 670., 78.), 39., 550, PAPER.alpha(0.94));
-        ui.text("Smooth", rect(x - 9., 364., 865., 211.), 166., 700, PAPER);
-        ui.text("Liquid", rect(x - 8., 524., 855., 211.), 166., 700, MINT);
-        ui.text("Панель, файлы и рабочие зоны", rect(x + 2., 780., 895., 76.), 46., 510, PAPER);
-        ui.text(concat!("v", env!("CARGO_PKG_VERSION"), "    /    x64"), rect(x + 3., 859., 730., 67.), 33., 540, PAPER.alpha(0.8));
-        for (pane, (art, _)) in row.iter().zip(photos) {
-            let a = 1.;
-            composite(p, pane, &art, a);
-        }
-    })
-}
-
-// The last motion of the capsule is the first motion of Home. Let the
-// backdrop grow before the text comes in, so text never gets stretched.
+// Reveal the actual Home pane from its header down, including text from the first frame.
 fn activity(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
-    let delay = 1.55;
-    let all = t >= delay;
-    let pane = pick(s, if all { "activity-all" } else { "activity-download" }).unwrap().remove(0);
-    let bg = background(g, wall, 0.80, 1.29 - 0.23 * unit(t / 3.5), true);
+    s.events.clear();
+    let pane = pick(s, "activity-all").unwrap().remove(0);
+    let bg = background(g, wall, 0.77, 1.29 - 0.23 * unit(t / 3.5), true);
     let (w, h) = views::size(s, &g.shared, CTX, &pane);
     let k = (923. / h).min(802. / w);
     let pane = Pane::new(g, s, pane, 1358., 540., k);
     let lens = surface(g, &bg, std::slice::from_ref(&pane), s).remove(0);
+    s.todos[0].done = t >= 1.41;
     let (photo, out) = pane.image(g, s, &lens, t);
     paint(g, &bg, |p| {
-        let open = appear(t / 1.26);
-        let extension = motion_rect(rect(1122., 101., 472., 106.), pane.bounds, open);
-        p.image(&lens, extension, lerp(53., pane.shape().0.radius, open), 1. - appear(t - 0.21));
-        let lift = appear(t - 0.145);
-        let settle = unit(1. - (t - delay).abs() / 0.18);
-        let k = 1. - 0.02 * (1. - lift) - 0.011 * settle;
+        let open = appear(t);
         let r = pane.bounds;
-        p.image(&photo, r.center(r.w * k, r.h * k), pane.shape().0.radius, lift);
+        let reveal = rect(r.x, r.y, r.w, lerp(128., r.h, open));
+        // Align the top of the original photo with the expanding card.
+        p.clip(reveal);
+        p.image(&photo, r, pane.shape().0.radius, 1.);
+        p.unclip();
         pointer(p, 1444. + 56. * open, 158. + 62. * open, 1. - appear(t), t + 0.14);
-        copy_at(p, s, 118., 240., &[("Главная панель", 39., 610, MINT)], t);
-        let title = if all { ["Чтение", "и запись"] } else { ["Загрузки", "Steam"] };
-        let caption = if all { "Добавьте активность дисков" } else { "Следите за обновлением игры" };
-        let a = if all { appear(t - delay) } else { appear(t - 0.04) * (1. - appear(t - delay + 0.22)) };
+        if let Some((list, _)) = out.body {
+            let atx = pane.bounds.x + (list.x + 18.) * pane.scale;
+            let aty = pane.bounds.y + (list.y + 18.) * pane.scale;
+            let scroll = travel((t - 0.44) / 0.88);
+            let d = std::f32::consts::PI * scroll;
+            pointer(p, lerp(1500., atx, scroll) - 38. * d.sin(), lerp(218., aty, scroll), appear(t - 0.34) * (1. - appear(t - 1.75)), t - 1.41);
+        }
+        copy_at(p, s, 116., 348., &[("Главная панель", 50., 610, MINT)], t - 0.03);
+        copy_at(p, s, 110., 434., &[("Задачи", 110., 685, PAPER), ("и таймер", 110., 685, PAPER)], t - 0.10);
+    })
+}
+
+fn launcher(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
+    let paper = background(g, wall, 0.29, 1.17 - 0.11 * unit(t / 1.6), false);
+    s.wins.retain(|win| win.hwnd != 61);
+    s.selected = 0;
+    let query = if t < 0.55 {
+        ""
+    } else if t < 0.69 {
+        "P"
+    } else if t < 0.81 {
+        "Pa"
+    } else if t < 0.93 {
+        "Pai"
+    } else if t < 1.05 {
+        "Pain"
+    } else {
+        "Paint"
+    };
+    s.cfg.bar.start_pins = Some(s.tasks.iter().map(|item| item.id.clone()).collect());
+    s.recent = vec![("Палитра.png".into(), r"C:\Liquid Demo\Палитра.png".into()), ("Бриф.txt".into(), r"C:\Liquid Demo\Бриф.txt".into())];
+    s.field = Some(Field::Search);
+    if !query.is_empty() {
+        s.drafts.insert(Field::Search, TextBox::new(query));
+        s.results = crate::search::results(s, query);
+    }
+    let pane = Pane::new(g, s, What::Start, 960., 615., 1.76);
+    let lens = surface(g, &paper, std::slice::from_ref(&pane), s).remove(0);
+    let (photo, _) = pane.image(g, s, &lens, t);
+    paint(g, &paper, |p| {
+        p.fill_gradient(p.area(), 0., &[(0., rgb(0x04081b).alpha(0.55)), (0.32, rgb(0x061124).alpha(0.))], false);
         let ui = Ui::new(p, s, CTX);
-        for (i, text) in title.iter().enumerate() {
-            let show = if i == 0 {
-                a
-            } else if all {
-                appear(t - delay - 0.065)
-            } else {
-                a
-            };
-            ui.text(text, rect(110., 330. + 123. * i as f32 + 20. * (1. - show), 864., 145.), 109., 660, PAPER.alpha(show));
-        }
-        ui.text(caption, rect(118., 655. + 10. * (1. - a), 855., 72.), 43., 490, PAPER.alpha(a));
-        ui.text(if all { "Настройки  /  Модули" } else { "Включено по умолчанию" }, rect(118., 754., 875., 63.), 33., 585, MINT.alpha(a));
-        if let Some(b) = out.spots.iter().find(|b| b.label == if all { tr("Disk activity") } else { "Steam" }) {
-            let h = if all { t - delay } else { t };
-            let r = b.r;
-            let scale = pane.scale;
-            let a = appear(h - 0.38) * (1. - appear(h - 1.19));
-            let bounds = rect(pane.bounds.x + r.x * scale, pane.bounds.y + r.y * scale, r.w * scale, r.h * scale);
-            p.stroke(bounds.inset(-3., -3.), 16. * scale, 3., MINT.alpha(0.82 * a));
-        }
+        ui.center("Пуск и поиск", rect(0., 62., 1920., 102.), 74., 655, PAPER.alpha(appear(t)));
+        composite(p, &pane, &photo, appear(t));
     })
 }
 
@@ -423,26 +379,29 @@ fn performance(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
     paint(g, &paper, |p| {
         p.fill_gradient(p.area(), 0., &[(0., rgb(0x04081b).alpha(0.63)), (0.34, rgb(0x061124).alpha(0.))], false);
         let ui = Ui::new(p, s, CTX);
-        ui.center("Что нагружает компьютер?", rect(0., 35., 1920., 97.), 68., 645, PAPER.alpha(appear(t)));
-        ui.center("Диспетчер задач открывается из обоих виджетов", rect(0., 135., 1920., 62.), 37., 500, PAPER.alpha(appear(t - 0.15)));
-        let mut points = [(0., 0.); 2];
-        for (i, (pane, (photo, out))) in list.iter().zip(photos).enumerate() {
+        ui.center("Что нагружает компьютер?", rect(0., 62., 1920., 102.), 74., 655, PAPER.alpha(appear(t)));
+        for (i, (pane, (photo, _))) in list.iter().zip(photos).enumerate() {
             composite(p, pane, &photo, appear(t - i as f32 * 0.08));
-            let spot = out.spots.iter().find(|b| matches!(&b.act,Act::Url(url) if url=="taskmgr.exe")).unwrap();
-            let x = pane.bounds.x + spot.r.cx() * pane.scale;
-            let y = pane.bounds.y + spot.r.cy() * pane.scale;
-            let pulse = unit(1. - (t - 1.2 - i as f32 * 1.04).abs() / 0.83);
-            p.stroke(rect(x - 32., y - 32., 64., 64.), 32., 3., rgb(0xb9f9ff).alpha(pulse));
-            points[i] = (x, y);
         }
-        let seek = travel((t - 1.30) / 0.88);
-        let up = travel((t - 0.31) / 0.74);
-        let [(x0, y0), (x1, y1)] = points;
-        pointer(p, lerp(x0, x1, seek) + 116. * (1. - up), lerp(y0, y1, seek) + 226. * (1. - up) + 55. * (seek * std::f32::consts::PI).sin() + 6., appear(t - 0.27) * (1. - appear(t - 2.66)), 5.);
     })
 }
 
-fn tiling(g: &Gfx, s: &mut State, wall: &Bitmap, preview: &Bitmap, t: f32) -> Vec<u8> {
+// Extend a blank scanline below the last file row as the window snaps.
+// The title bar, icons, column divider and status bar retain their proportions.
+fn resized_manager(dual: &Bitmap, area: Rect) -> Rc<Bitmap> {
+    let stride = dual.w as usize * 4;
+    let height = ((dual.w as f32 * area.h / area.w).round() as u32).max(dual.h);
+    let insert = 704 * stride;
+    let mut pixels = Vec::with_capacity(height as usize * stride);
+    pixels.extend_from_slice(&dual.bgra[..insert]);
+    for _ in dual.h..height {
+        pixels.extend_from_slice(&dual.bgra[insert..insert + stride]);
+    }
+    pixels.extend_from_slice(&dual.bgra[insert..]);
+    Bitmap::new(dual.w, height, pixels)
+}
+
+fn tiling(g: &Gfx, s: &mut State, wall: &Bitmap, dual: &Bitmap, t: f32) -> Vec<u8> {
     let bg = background(g, wall, 0.18, 1.015 + 0.08 * unit(t / 3.75), false);
     let what = pick(s, "zones").unwrap().remove(0);
     let target = s.zones.as_ref().unwrap().preview.unwrap();
@@ -453,7 +412,8 @@ fn tiling(g: &Gfx, s: &mut State, wall: &Bitmap, preview: &Bitmap, t: f32) -> Ve
     let slide = travel((t - 0.18) / 1.32);
     let drop = travel((t - 2.23) / 0.58);
     let point = pane.bounds.x + 119. * k;
-    let from = rect(361. + (point - 896.) * slide, 269.5 - 285.5 * slide, 1198., 674.);
+    let width = 1198.;
+    let from = rect(316. + (point - 896.) * slide, lerp(263., 0., slide), width, width * dual.h as f32 / dual.w as f32);
     let dest = target.inset(14., 14.);
     let area = motion_rect(from, dest, drop);
     let show = appear(t - 1.28) * (1. - appear(t - 2.25));
@@ -461,15 +421,12 @@ fn tiling(g: &Gfx, s: &mut State, wall: &Bitmap, preview: &Bitmap, t: f32) -> Ve
         p.fill_gradient(rect(1280., 0., 640., 1080.), 0., &[(0., rgb(0x05102b).alpha(0.)), (0.36, rgb(0x05102b).alpha(0.79)), (1., rgb(0x05102b).alpha(0.87))], true);
         p.fill(dest, 22., MINT.alpha(0.19 * show));
         p.stroke(dest, 22., 3., MINT.alpha(0.90 * show));
-        p.fill(area, 17., rgb(0x090c13));
-        p.image(preview, area.center(area.w, area.w * 674. / 1198.), if drop < 0.03 { 16. } else { 0. }, 1.);
-        p.stroke(area, 17., 1.7, PAPER.alpha(0.15));
+        let manager = resized_manager(dual, area);
+        window(p, &manager, area, 16., 1.);
         composite(p, &pane, &photo, show);
-        let before = lerp(285.5, 0., slide);
+        let before = lerp(285.5, 3., slide);
         pointer(p, lerp(896., point, slide), before + 74. * travel((t - 1.50) / 0.46), 1. - appear(t - 2.62), t - 2.23);
-        copy_at(p, s, 1410., 300., &[("Рабочие зоны", 39., 610, MINT)], t - 0.94);
-        copy_at(p, s, 1406., 381., &[("Потяните", 66., 660, PAPER), ("окно вверх", 66., 660, PAPER)], t - 1.03);
-        copy_at(p, s, 1410., 609., &[("Отпустите над", 39., 500, PAPER), ("нужной зоной", 39., 500, PAPER)], t - 1.43);
+        copy_at(p, s, 1370., 401., &[("Рабочие", 90., 675, PAPER), ("зоны", 90., 675, MINT)], t - 1.03);
     })
 }
 
@@ -502,13 +459,6 @@ fn window(p: &Painter, art: &Bitmap, area: Rect, radius: f32, a: f32) {
     p.stroke(area, radius, 1.3, PAPER.alpha(0.16 * a));
 }
 
-fn keycap(ui: &Ui<'_, '_>, key: &str, r: Rect, a: f32, down: f32) {
-    let r = r.center(r.w * (1. - 0.045 * down), r.h * (1. - 0.045 * down));
-    ui.p.fill(r, 18., PAPER.mix(MINT, down).alpha(a * (0.13 + 0.83 * down)));
-    ui.p.stroke(r, 18., 1.5, PAPER.alpha(0.4 * a));
-    ui.center(key, r, 34., 630, PAPER.mix(rgb(0x062923), down).alpha(a));
-}
-
 fn folder(g: &Gfx, s: &mut State, wall: &Bitmap, captures: &[Rc<Bitmap>], t: f32) -> Vec<u8> {
     let backdrop = background(g, wall, 0.18, 1.15 - 0.135 * travel(t / 7.5), false);
     let open = appear(t);
@@ -523,12 +473,10 @@ fn folder(g: &Gfx, s: &mut State, wall: &Bitmap, captures: &[Rc<Bitmap>], t: f32
         2
     };
     let art = &captures[step];
-    // Move the viewport toward the selected file. Keep the shortcuts legible above it.
-    let push = 0.32 * travel((t - 2.39) / 1.33) * (1. - travel((t - 3.98) / 0.76));
-    let base = 0.95 + 0.05 * open + 0.036 * travel((t - 1.65) / 2.) - 0.036 * travel((t - 4.25) / 0.7);
-    let frame = rect(136., 204. + 28. * (1. - open), 1648., 805.).center(art.w as f32 * base, art.h as f32 * base);
-    let zoom = base * (1. + push);
-    let area = rect(frame.x + (frame.x - 287.) * push, frame.y, frame.w * (1. + push), frame.h * (1. + push));
+    // Center the push so the close button and status bar keep a safe margin.
+    let push = 0.067 * travel((t - 1.97) / 1.55) * (1. - travel((t - 4.08) / 0.85));
+    let zoom = 0.95 + 0.05 * open + push;
+    let area = rect(136., 204. + 28. * (1. - open), 1648., 805.).center(art.w as f32 * zoom, art.h as f32 * zoom);
     paint(g, &backdrop, |p| {
         // Keep the address bar in place while the second pane slides out.
         window(p, art, area, 16., open);
@@ -543,109 +491,33 @@ fn folder(g: &Gfx, s: &mut State, wall: &Bitmap, captures: &[Rc<Bitmap>], t: f32
         let seek = travel((t - 2.27) / 1.44);
         let point = (area.x + zoom * lerp(945., 113., seek), area.y + zoom * lerp(460., 561., seek) - 48. * (seek * std::f32::consts::PI).sin());
         pointer(p, point.0, point.1, appear(t - 2.09) * (1. - appear(t - reveal)), t - select);
-        let preview = appear((t - reveal) * 0.82);
+        let preview = appear((t - reveal) * 0.82) * (1. - appear(t - 7.12));
         if preview > 0. {
             p.fill(area, 16., Color::BLACK.alpha(0.59 * preview));
             let small = rect(area.x + 43. * zoom, area.y + 522. * zoom, 144. * zoom, 81. * zoom);
             let final_frame = area.center(1198., 674.);
             let dest = motion_rect(small, final_frame, preview);
             window(p, &captures[3], dest, 15., preview);
-            let seek = travel((t - 6.25) / 1.12);
-            pointer(p, dest.x + lerp(905., 535., seek), dest.y + lerp(485., 16., seek), appear(t - 6.0), t - 7.5);
+            let seek = travel((t - 6.05) / 0.92);
+            pointer(p, dest.x + lerp(905., 535., seek), dest.y + lerp(485., 16., seek), appear(t - 6.0) * preview, t - 7.12);
         }
         let ui = Ui::new(p, s, CTX);
         ui.text("RustyFiles", rect(124., 51., 480., 102.), 70., 650, MINT.alpha(open));
         let first = t < 3.43;
         let a = if first { open * (1. - appear(t - 3.16)) } else { appear(t - 3.43) };
-        let (label, edge, when) = if first { ("Две папки рядом", 1360., split) } else { ("Быстрый просмотр", 1535., reveal) };
-        ui.right(label, rect(610., 52. + 12. * (1. - a), edge - 610., 102.), 45., 550, PAPER.alpha(a));
-        let down = appear(t - when + 0.17) * (1. - appear(t - when - 0.19));
-        if first {
-            for (key, x, w) in [("Ctrl", 1390., 125.), ("Shift", 1527., 156.), ("D", 1695., 101.)] {
-                keycap(&ui, key, rect(x, 68., w, 75.), a, down);
-            }
-        } else {
-            keycap(&ui, "Пробел", rect(1568., 68., 228., 75.), a, down);
-        }
+        let label = if first { "Две папки рядом" } else { "Быстрый просмотр" };
+        ui.right(label, rect(610., 52. + 12. * (1. - a), 1186., 102.), 51., 580, PAPER.alpha(a));
     })
 }
 
-// An offline Win32 target has no compositor backdrop. For the matte sample
-// downsample the same demo wallpaper, blur it and use the panel's own tint.
-fn preset_background(g: &Gfx, paper: &Bitmap, pane: &Pane, s: &State) -> Rc<Bitmap> {
-    use smooth_core::config::Glass;
-    let r = pane.bounds;
-    let (w, h) = (r.w as u32, r.h as u32);
-    let image = match s.cfg.look.glass {
-        Glass::Solid => g.offscreen(w, h, 1., |p| p.fill(p.area(), 0., s.pal.solid)),
-        Glass::Live => {
-            let (pw, ph) = (w / 4, h / 4);
-            let bgra = g.offscreen(pw, ph, 0.25, |p| p.image(paper, rect(-r.x, -r.y, W as f32, H as f32), 0., 1.)).unwrap();
-            let mut px = Pixels { w: pw, h: ph, bgra };
-            px.blur(8);
-            let small = Bitmap::new(pw, ph, px.bgra);
-            g.offscreen(w, h, 1., |p| {
-                let area = p.area();
-                p.image(&small, area, 0., 1.);
-                p.fill_gradient(area, 0., &[(0., s.pal.tint.0), (1., s.pal.tint.1)], false);
-            })
-        }
-        _ => return surface(g, paper, std::slice::from_ref(pane), s).remove(0),
-    };
-    Bitmap::new(w, h, image.unwrap())
-}
-
-fn presets(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
-    use smooth_core::config::GlassPreset::*;
-    let choices = [
-        (0., Economy, tr("Economy"), "Сплошной фон", "без размытия"),
-        (1.55, Frosted, tr("Frosted"), "Мягкое размытие", "без преломления"),
-        (3.15, Liquid, "Liquid", "Живое стекло", "с преломлением"),
-        (4.95, Custom, tr("Custom"), "Ваши настройки", "стекла и тонировки"),
-    ];
-    let i = choices.iter().rposition(|c| t >= c.0).unwrap();
-    let (since, kind, name, first, second) = choices[i];
-    s.cfg.look.glass_preset = Custom;
-    s.cfg.look.tint = 0.72;
-    s.cfg.set_glass_preset(Economy);
-    s.cfg.set_glass_preset(kind);
-    s.pal = Palette::new(true, s.accent, s.cfg.look.tint).for_widgets();
-    let bg = background(g, wall, 0.84, 1.14 - 0.12 * unit(t / 6.5), true);
-    let pane = Pane::new(g, s, What::Settings(Page::Look), 1248., 540., 1.34);
-    let lens = preset_background(g, &bg, &pane, s);
-    let (photo, out) = pane.image(g, s, &lens, t);
-    paint(g, &bg, |p| {
-        let color = rgb(0xb3edff);
-        copy_at(p, s, 91., 313., &[("Пресеты стекла", 42., 600, color)], t);
-        copy_at(p, s, 87., 389., &[(name, 88., 650, PAPER)], t - since);
-        copy_at(p, s, 92., 544., &[(first, 42., 470, PAPER), (second, 42., 470, PAPER)], t - since);
-        composite(p, &pane, &photo, appear(t));
-        for &(time, _, label, _, _) in &choices[1..] {
-            if let Some(b) = out.spots.iter().find(|x| x.label == label && x.detail == tr("Glass presets")) {
-                focus(p, t - time, pane.bounds.x + b.r.cx() * pane.scale, pane.bounds.y + (b.r.y + 21.) * pane.scale, color);
-            }
-        }
-    })
-}
-
-fn controls(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
+fn controls(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32, title_alpha: f32) -> Vec<u8> {
     let light = !s.pal.dark;
     let paper = background(g, wall, if light { 0.01 } else { 0.06 }, 1. + 0.10 * unit(t / 5.), false);
-    s.sound.volume = 0.25 + travel((t - 0.8) / 1.20) * 0.54;
+    s.sound.volume = 0.25 + travel((t - 0.48) / 0.91) * 0.54;
     s.sound.muted = false;
     let scale = 1.28;
     let mut list = vec![Pane::new(g, s, What::Home, 563., 529., scale), Pane::new(g, s, What::Quick(Quick::Main), 1363., 638., scale)];
-    let extra = if t < 0.7 {
-        "pill-music"
-    } else if t < 2.32 {
-        "pill-volume"
-    } else {
-        "pill-timer"
-    };
-    let which = pick(s, extra).unwrap().remove(0);
-    if let Some(timer) = s.timer.as_mut() {
-        timer.ends = Instant::now() + Duration::from_secs_f32(1499.99 - (t - 2.32));
-    }
+    let which = pick(s, "pill-volume").unwrap().remove(0);
     list.push(Pane::new(g, s, which, 1363., 259., 2.1));
     let plates = surface(g, &paper, &list, s);
     let photos: Vec<_> = list.iter().zip(plates).map(|(pane, lens)| pane.image(g, s, &lens, t)).collect();
@@ -653,7 +525,7 @@ fn controls(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
         let ui = Ui::new(p, s, CTX);
         let title = if light { "Светлая тема" } else { "Темная тема" };
         let color = if light { rgb(0x301b39) } else { PAPER };
-        ui.center(title, rect(891., 65., 946., 104.), 62., 600, color.alpha(appear(t)));
+        ui.center(title, rect(891., 65., 946., 104.), 62., 600, color.alpha(title_alpha));
         for (i, (pane, (art, _))) in list.iter().zip(photos).enumerate() {
             composite(p, pane, &art, appear(t - i as f32 * 0.06));
         }
@@ -670,22 +542,6 @@ fn magnify(g: &Gfx, pixels: Vec<u8>, amount: f32, anchor: (f32, f32)) -> Vec<u8>
         p.image(&frame, rect(-amount * anchor.0, -amount * anchor.1, W as f32 * (1. + amount), H as f32 * (1. + amount)), 0., 1.);
     })
     .unwrap()
-}
-
-fn end_card(g: &Gfx, s: &mut State, wall: &Bitmap, t: f32) -> Vec<u8> {
-    let paper = background(g, wall, 0.27, 1.10 - 0.09 * unit(t / 2.), false);
-    paint(g, &paper, |p| {
-        let join = travel((t - 0.12) / 0.67);
-        let title = "Smooth Liquid";
-        let left = (1920. - p.measure(title, 112., 695) - 155.) / 2.;
-        let dim = lerp(150., 110., join);
-        assemble(p, s, rect(lerp(885., left, join), lerp(460., 415., join), dim, dim), t + 0.12, 1.);
-        let a = appear(t - 0.47);
-        let ui = Ui::new(p, s, CTX);
-        ui.text(title, rect(left + 155. + 49. * (1. - a), 393., 1320., 148.), 112., 695, PAPER.alpha(a));
-        let b = appear(t - 0.66);
-        ui.center("github.com/Startupingarage/smooth-liquid", rect(0., 580. + 18. * (1. - b), 1920., 79.), 42., 535, PAPER.alpha(b * 0.94));
-    })
 }
 
 // Reveal the second desktop from a single point. Copy only whole scanlines
@@ -718,38 +574,38 @@ fn iris(under: &[u8], over: &mut [u8], progress: f32) {
     }
 }
 
-const CUTS: [f32; 8] = [6., 9.5, 12.5, 18.75, 22.5, 26.5, 28.25, 30.];
-
 fn motion(g: &Gfx, art: &[Rc<Bitmap>], cover: &Rc<Bitmap>, native: &[Rc<Bitmap>], shot: usize, sec: f32) -> Vec<u8> {
     let accent = match shot {
-        2 | 5 | 6 => rgb(0x8ddbf4),
+        2 | 3 | 6 => rgb(0x8ddbf4),
         7 => rgb(0xd04368),
         _ => rgb(0x4ade80),
     };
     let mut st = scene(shot != 7, accent, cover);
     let elapsed = |index: usize| sec - CUTS[index - 1];
+    let span = |index: usize| elapsed(index) / (CUTS[index] - CUTS[index - 1]);
     match shot {
         0 => opening(g, &mut st, &art[2], sec),
-        1 => activity(g, &mut st, &art[2], elapsed(1)),
-        2 => {
-            let t = elapsed(2);
-            let view = performance(g, &mut st, &art[0], t);
-            let z = 0.16 * travel((t - 0.41) / 0.79) * (1. - travel((t - 2.36) / 0.59));
-            magnify(g, view, z, (lerp(790., 1480., travel((t - 1.27) / 1.06)), 108.))
+        1 => activity(g, &mut st, &art[2], span(1) * 2.12),
+        2 => launcher(g, &mut st, &art[0], span(2) * 1.68),
+        3 => {
+            let t = elapsed(3);
+            let graph = performance(g, &mut st, &art[0], t * 1.50);
+            magnify(g, graph, 0.036 * travel(span(3)), (960., 560.))
         }
-        3 => folder(g, &mut st, &art[1], native, elapsed(3) * 1.2),
-        4 => tiling(g, &mut st, &art[1], &native[3], elapsed(4)),
-        5 => presets(g, &mut st, &art[0], elapsed(5) * 1.625),
-        6 => controls(g, &mut st, &art[0], elapsed(6) * 1.4),
+        4 => folder(g, &mut st, &art[1], native, span(4) * 7.5),
+        5 => tiling(g, &mut st, &art[1], &native[1], span(5) * 3.48),
+        // Fade each title as a whole, outside the interval when the iris crosses it.
+        6 => controls(g, &mut st, &art[0], elapsed(6) * 1.53, appear(elapsed(6)) * unit(-elapsed(7) / 0.14)),
         7 => {
-            let mut pixels = controls(g, &mut st, &art[4], elapsed(6) * 1.4);
-            if elapsed(7) < 0.65 {
+            let t = elapsed(7);
+            let mut pixels = controls(g, &mut st, &art[3], elapsed(6) * 1.53, appear(t - 0.20));
+            if t < 0.36 {
                 let other = motion(g, art, cover, native, 6, sec);
-                iris(&other, &mut pixels, travel(elapsed(7) / 0.65));
+                iris(&other, &mut pixels, travel(t / 0.36));
             }
             pixels
         }
-        _ => end_card(g, &mut st, &art[2], elapsed(8)),
+        _ => unreachable!(),
     }
 }
 
@@ -758,7 +614,7 @@ fn motion(g: &Gfx, art: &[Rc<Bitmap>], cover: &Rc<Bitmap>, native: &[Rc<Bitmap>]
 fn render_tour() {
     let dir = PathBuf::from(std::env::var_os("LIQUID_TOUR_DIR").expect("output directory"));
     let preview = std::env::var_os("LIQUID_TOUR_PROOFS").is_some();
-    let fps = if preview { 2 } else { 60 };
+    let fps = if preview { 3 } else { 60 };
     std::fs::create_dir_all(&dir).unwrap();
     let _dispatcher = unsafe {
         RoInitialize(RO_INIT_SINGLETHREADED).unwrap();
@@ -767,14 +623,12 @@ fn render_tour() {
     smooth_core::i18n::set_language(false, true);
     crate::icons::SIZE.store(160, std::sync::atomic::Ordering::Relaxed);
     let g = Gfx::new().unwrap();
-    let art = ["sea", "mint", "violet", "dusk", "light"].map(artwork);
+    let art = ["sea", "mint", "violet", "light"].map(artwork);
     let cover = artwork("coral");
     let native = manager_frames();
-    if !dir.join("cover.png").exists() {
-        let mut st = scene(true, rgb(0x4ade80), &cover);
-        let bgra = poster(&g, &mut st, &art[0]);
-        os::image::save_png(&dir.join("cover.png"), &Pixels { w: W, h: H, bgra }).unwrap();
-    }
+    // Reuse frame zero exactly at the loop boundary, including the waveform and counters.
+    let first = Bitmap::new(W, H, motion(&g, &art, &cover, &native, 0, 0.));
+    os::image::save_png(&dir.join("frame-start.png"), &Pixels { w: W, h: H, bgra: first.bgra.clone() }).unwrap();
     let started = Instant::now();
     let mut encoder = if preview {
         None
@@ -813,13 +667,13 @@ fn render_tour() {
                     "-threads",
                     "2",
                     "-preset",
-                    "fast",
+                    "medium",
                     "-crf",
-                    "17",
+                    "18",
                     "-movflags",
                     "+faststart",
                 ])
-                .arg(dir.join("Smooth-Liquid.mp4"))
+                .arg(dir.join("smooth-liquid.mp4"))
                 .stdin(Stdio::piped())
                 .spawn()
                 .unwrap(),
@@ -833,37 +687,33 @@ fn render_tour() {
     for frame in 0..(DURATION * fps) {
         let t = frame as f32 / fps as f32;
         let section = CUTS.iter().filter(|&&b| b <= t).count();
-        // The layout and the pill contents cut on different beats. The preview
-        // stays in place as the browser gives way to the desktop behind it.
-        let next_step = [2.89, 3.96, 5.13].iter().filter(|&&b| b <= t).count();
+        let next_step = PILL_CHANGES.iter().filter(|&&b| b <= t).count() + usize::from(t >= CUTS[1] + 0.50);
         if section != shot || next_step != step {
-            blend = if section == 7 { None } else { last.take() };
+            // The sparse storyboard skips sub-frame cuts, but includes the final dissolve.
+            blend = if section == 7 || (preview && section != 8) { None } else { last.take() };
             shot = section;
             step = next_step;
-            start = t;
+            start = if section == 8 { CUTS[7] } else { t };
         }
-        let mut pixels = motion(&g, &art, &cover, &native, shot, t);
-        if preview {
-            os::image::save_png(&dir.join(format!("frame-{frame:02}.png")), &Pixels { w: W, h: H, bgra: pixels }).unwrap();
-            continue;
-        }
+        let mut pixels = if frame == 0 || shot == 8 { first.bgra.clone() } else { motion(&g, &art, &cover, &native, shot, t) };
         if let Some(b) = &blend {
-            let v = travel(
-                (t - start)
-                    / match shot {
-                        0 => 0.12,
-                        1 => 0.16,
-                        4 => 0.21,
-                        _ => 0.29,
-                    },
-            );
+            let duration = match shot {
+                0 => 0.10,
+                1 => 0.135,
+                2 if t > CUTS[1] + 0.45 => 0.08,
+                5 => 0.175,
+                8 => 0.55,
+                _ => 0.205,
+            };
+            let u = unit((t - start) / duration);
+            let v = if shot == 8 { u * u * (3. - 2. * u) } else { travel(u) };
             if v < 1. {
                 let top = Bitmap::new(W, H, pixels);
                 pixels = g
                     .offscreen(W, H, 1., |p| {
                         let a = p.area();
                         // A short push carries attention to a new scene without moving shared controls.
-                        let drift = if matches!(shot, 0 | 1 | 4) { 0. } else { 0.076 };
+                        let drift = if matches!(shot, 0 | 1 | 2 | 5 | 8) { 0. } else { 0.052 };
                         let rate = drift * v;
                         p.image(b, a.center(a.w * (1. + rate), a.h * (1. + rate)), 0., 1.);
                         let zoom = 1. + drift * (1. - v);
@@ -874,7 +724,11 @@ fn render_tour() {
                 blend = None;
             }
         }
-        encoder.as_mut().unwrap().stdin.as_mut().unwrap().write_all(&pixels).unwrap();
+        if let Some(ff) = &mut encoder {
+            ff.stdin.as_mut().unwrap().write_all(&pixels).unwrap();
+        } else {
+            os::image::save_png(&dir.join(format!("frame-{frame:02}.png")), &Pixels { w: W, h: H, bgra: pixels.clone() }).unwrap();
+        }
         last = Some(Bitmap::new(W, H, pixels));
         if frame % 120 == 0 {
             println!("{} / {} frames in {:.1}s", frame, DURATION * fps, started.elapsed().as_secs_f32());

@@ -66,7 +66,7 @@ if ($LASTEXITCODE) { throw 'Clone failed' }
 
 ## Модули главной панели
 
-Зависимости закреплены в `Cargo.lock`. Для карточки Steam используется [steamlocate](https://github.com/WilliamVenner/steamlocate-rs), для событий в папке «Загрузки» используется [notify](https://github.com/notify-rs/notify). Сборщик счетчиков дисков адаптирован из [rtop](https://github.com/freddiehaddad/rtop/blob/main/src/collect/disk.rs). Вызовы PDH и управление приоритетом текущего потока выполняются через [windows-rs](https://github.com/microsoft/windows-rs). Отдельные службы, драйверы и фоновые процессы для карточек не нужны.
+Зависимости закреплены в `Cargo.lock`. Для карточки Steam используется [steamlocate](https://github.com/WilliamVenner/steamlocate-rs), для событий в папке «Загрузки» используется [notify](https://github.com/notify-rs/notify). Сборщик счетчиков дисков адаптирован из [rtop](https://github.com/freddiehaddad/rtop/blob/master/src/collect/disk.rs). Вызовы PDH и управление приоритетом текущего потока выполняются через [windows-rs](https://github.com/microsoft/windows-rs). Отдельные службы, драйверы и фоновые процессы для карточек не нужны.
 
 Значения по умолчанию в разделе `[modules.activity]` файла `config.toml`
 
@@ -171,39 +171,38 @@ try {
 
 ## Примеры из README
 
-Обзор в [выпуске 0.5.22](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.22) длится 50 секунд. Видео содержит 1500 кадров при 1920 × 1080 и 30 кадрах/с. Первые пять секунд показаны в [заставке](docs/hero.webp). Ее [статичный вариант](docs/hero-still.webp) используется при ограничении движения.
+[Обзор Smooth Liquid](docs/smooth-liquid.mp4) длится 16 секунд. На странице он воспроизводится как [зацикленный WebP](docs/smooth-liquid.webp). Если в системе включено ограничение движения, браузер показывает [первый кадр](docs/smooth-liquid-still.webp). В [выпуске 0.5.22](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.22) остается отдельный 50-секундный ролик о RustyFiles.
 
 Для каждого из 33 примеров в [docs/demos](docs/demos) есть три файла с одним именем. MP4 содержит запись с подсказками в H.264 без звука при 24 кадрах/с. WebP с тем же именем показывает действие прямо на странице, а файл с окончанием `-still.webp` содержит один кадр. Карточку Steam показывает тестовая сцена. Остальные примеры записаны в Windows 10 с тестовыми файлами. [Измерения времени](docs/benchmarks.md) проводились отдельно от записи экрана.
 
 Перед заменой проверьте, что в кадре только демонстрационные данные, сочетания клавиш совпадают с текущей версией, а подсказки не закрывают результат. Превью и файл MP4 должны показывать один сценарий. Материалы из `docs` не упаковываются в установщик.
 
-## Демонстрационная сцена версии 0.5.19
+### Как собрать 16-секундный обзор
 
-[Генератор ролика](crates/shell/src/render/tour.rs) компилируется только для тестов. Он применяет шейдеры Liquid к встроенным фонам, рисует интерфейс с демонстрационными данными и передает кадры по каналу в FFmpeg. Нужны Windows с Direct3D и `ffmpeg.exe` с libx264 в PATH. Укажите новую папку. FFmpeg не перезаписывает готовый ролик.
+[Генератор ролика](crates/shell/src/render/tour.rs) компилируется только для тестов. Он применяет шейдеры Liquid к встроенным фонам, рисует интерфейс с демонстрационными данными и передает кадры в FFmpeg. В сценах RustyFiles используются [четыре снимка тестовой папки](tools/tour) с одной и двумя панелями, выделенным файлом и быстрым просмотром. Рабочий стол пользователя в кадр не попадает.
+
+Нужны Windows с Direct3D и `ffmpeg.exe` с кодировщиками `libx264`, `libwebp` и `libwebp_anim` в `PATH`. Выберите новую папку для результата. Команды сохраняют исходный кадр и MP4, затем [скрипт сборки превью](tools/Build-Preview.ps1) создает оба файла WebP. Готовые файлы в `docs` замените после проверки.
 
 ```powershell
 $previousDir = $env:LIQUID_TOUR_DIR
+$previousProofs = $env:LIQUID_TOUR_PROOFS
 try {
     $env:LIQUID_TOUR_DIR = Join-Path $PWD 'dist\tour'
-    cargo test --release --locked -p smooth-shell --bin smooth render::tour::render_tour -- --ignored --exact --nocapture
+    $env:LIQUID_TOUR_PROOFS = $null
+    cargo test --release --locked -p smooth-shell --bin smooth render::tour::render_tour -- --ignored --exact --nocapture --test-threads=1
+    if ($LASTEXITCODE) { throw 'Tour render failed' }
+    .\tools\Build-Preview.ps1 -Directory $env:LIQUID_TOUR_DIR
 } finally {
     $env:LIQUID_TOUR_DIR = $previousDir
+    $env:LIQUID_TOUR_PROOFS = $previousProofs
 }
 ```
 
-В режиме `LIQUID_TOUR_PROOFS=1` вместо видео сохраняются два PNG в секунду. Для готового ролика эту переменную нужно убрать из окружения.
+- `smooth-liquid.mp4` содержит 960 кадров H.264 без звука, 1920 × 1080 при 60 кадрах/с.
+- `smooth-liquid.webp` показывает те же 16 секунд при 1024 × 576 и 15 кадрах/с. Последний план плавно возвращается к первому. Проверьте, что размер не превышает 4,5 МБ.
+- `smooth-liquid-still.webp` содержит один кадр 1440 × 810. Скрипт берет его из `frame-start.png`.
 
-Ролик длится 32 секунды. В нем 1920 кадров с разрешением 1920 × 1080 и частотой 60 кадров/с. Звуковой дорожки нет. Отдельная обложка `cover.png` рендерится вместе с фильмом в новой папке. В сценах показаны таймер, Steam, все четыре модуля, кнопки открытия диспетчера задач, RustyFiles, зоны окон, пресеты стекла и смена темы. Для сцен файлового менеджера используются четыре снимка `tools/tour/rf-*.png`. Они сняты в RustyFiles 1.3.4 с отдельным профилем, матовым фоном и тестовой папкой. На снимках видны одна папка, две панели, выделенный файл и окно DirectLook после нажатия пробела. При замене кадров проверьте содержимое окна и фон под ним.
-
-Внеэкранный рендер использует палитру и элементы управления из настроек. Для матового режима он размывает демонстрационные обои, поскольку на этой поверхности нет системного фона Windows. Для Liquid работают шейдеры панели.
-
-Для [превью этой сцены](docs/tour.webp) нужен FFmpeg с `libwebp_anim`. [Скрипт монтажа](tools/Build-Preview.ps1) берет `Smooth-Liquid.mp4` и `cover.png` из одной папки и собирает из них короткую петлю `tour.webp` при 960 × 540 и 15 кадрах/с. Первый и последний планы используют одну обложку.
-
-```powershell
-.\tools\Build-Preview.ps1 -Directory .\dist\tour
-```
-
-Для сравнения сохранены [обложка](docs/cover.png) и [видео из выпуска 0.5.19](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.19). Для обзора 0.5.22 использовались записи отдельных действий в работающем приложении.
+Для раскадровки укажите отдельную папку, задайте `$env:LIQUID_TOUR_PROOFS = '1'` и запустите только команду Cargo. Она сохранит 48 кадров от `frame-00.png` до `frame-47.png` с интервалом в треть секунды. Короткие переходы проверьте отдельно в MP4.
 
 ## Иллюстрация и обои
 

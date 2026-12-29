@@ -1,26 +1,126 @@
 <h1 align="center">Smooth Liquid</h1>
-<p align="center">
-  <strong>Файловый менеджер RustyFiles и панель задач для Windows 10 и 11</strong><br>
-  Сверьте две папки и соберите комплект файлов для отправки.<br>
-  С панели можно вернуть строку из буфера, разложить окна и проверить нагрузку на диск.
-</p>
+
+**Smooth Liquid — панель задач для Windows 10 (22H2) и Windows 11.** В центре собраны «Пуск» и приложения, по краям — стеклянные капсулы с музыкой, часами и показателями нагрузки. Панель можно поставить сверху или снизу экрана и подобрать цвет под обои.
+
+Нажмите на левую капсулу с приветствием или названием трека, чтобы открыть главную панель. Здесь можно запустить таймер, отметить задачу или найти текст в истории буфера обмена. Значок папки рядом с «Пуском» открывает **RustyFiles**. В нем можно открыть две папки рядом, сверить их и скопировать только недостающие файлы.
+
 <p align="center">
   <strong><a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid-Setup.exe">Скачать 0.5.22 для Windows x64</a></strong>　·
-  <a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid.mp4">Обзор за 50 секунд</a>　·
   <a href="#первый-запуск">Попробовать без установки</a>　·
+  <a href="#оглавление">Оглавление</a>　·
   <a href="#english">English</a>
 </p>
 
-<a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid.mp4">
+<a href="docs/smooth-liquid.mp4?raw=true">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/hero-still.webp">
-    <img src="docs/hero.webp" width="100%" alt="RustyFiles в работе. Слева семь исходников, справа пустая папка для отбора. Shift+F5 копирует выделенные файлы в соседнюю панель.">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/smooth-liquid-still.webp">
+    <img src="docs/smooth-liquid.webp" width="100%" alt="Smooth Liquid за 16 секунд. Панель задач, музыка и таймер, список дел, поиск в «Пуске», нагрузка на компьютер, RustyFiles, зоны окон и смена темы.">
   </picture>
 </a>
 
-**RustyFiles скопировал 2 000 мелких файлов за 2,90 с, Проводник за 4,08 с.** В этом тесте RustyFiles потратил на 28,8% меньше времени. Это медианы восьми пар запусков на виртуальной машине с Windows 10. Один файл на 128 МиБ быстрее скопировал Проводник. [Сравнить все четыре задачи и проверить цифры](#замеры).
+<p align="center">
+  <a href="docs/smooth-liquid.mp4?raw=true">Обзор за 16 секунд · MP4, 1080p</a>　·
+  <a href="docs/smooth-liquid-still.webp">Кадр без анимации</a>
+</p>
 
-[Файлы](#rustyfiles)　·　[Рабочий стол](#рабочий-стол)　·　[Нагрузка и Steam](#нагрузка-и-steam)　·　[Оформление](#оформление)　·　[Установка](#первый-запуск)　·　[Частые вопросы](#частые-вопросы)
+## Оглавление
+
+1. **[Рабочий стол](#рабочий-стол)** — [поиск в «Пуске»](#найти-приложение-с-клавиатуры), история буфера, [таймер и зоны окон](#таймер-и-зоны-окон).
+2. **[RustyFiles](#rustyfiles)** — [сверка папок](#проверить-каких-файлов-не-хватает-в-копии), [сравнение текстов](#увидеть-правки-в-двух-версиях-текста), [фотографии](#разобрать-съемку), [дубликаты](#освободить-место) и [вкладки](#быстрее-добраться-до-нужной-папки).
+3. **[Замеры](#замеры)** — когда RustyFiles быстрее Проводника Windows и когда уступает ему.
+4. **[Главная панель, нагрузка и Steam](#главная-панель-нагрузка-и-steam)** — диски, загрузки, [процессор и память](#процессор-и-память).
+5. **[Оформление](#оформление)** — цвет панели, прозрачность, [обои и стекло](#обои-и-стекло).
+6. **[Первый запуск](#первый-запуск)** — проверка установщика, пробный режим и установка.
+7. **[Диагностика](#диагностика)** — как сохранить журнал Liquid и RustyFiles в один ZIP.
+8. **[Частые вопросы](#частые-вопросы)** — игры, обновления, личные данные и удаление.
+9. **[English](#english)** — overview, download and setup.
+10. **[Исходный код и лицензия](#исходный-код-и-лицензия)** — сборка, тесты и сторонние компоненты.
+
+**33 коротких ролика** показывают отдельные действия. Раскройте нужный пример, чтобы посмотреть его прямо на странице. Щелчок по записи открывает MP4.
+
+## Рабочий стол
+
+Четыре точки в центре панели открывают «Пуск». Точка у значка приложения означает, что оно запущено, полоска отмечает активное окно. Левая капсула открывает главную панель с задачами и уведомлениями, а часы — календарь.
+
+[Раскладка у часов](docs/input-language.png) показывает язык ввода активного окна. Значки сети и звука открывают быстрые настройки. Нажмите **В фоне** или <kbd>Win</kbd> + <kbd>B</kbd>, чтобы увидеть фоновые приложения.
+
+### Найти приложение с клавиатуры
+
+Нажмите на четыре точки в центре панели и введите часть названия. Выберите результат, чтобы открыть приложение или закрепить его на панели. В ролике запрос «note» находит Блокнот.
+
+<p align="center">
+  <a href="docs/demos/launcher.mp4?raw=true">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/demos/launcher-still.webp">
+      <img src="docs/demos/launcher.webp" width="100%" alt="Поиск в меню «Пуск» находит Блокнот и показывает доступные действия.">
+    </picture>
+  </a>
+</p>
+
+<details>
+<summary><strong>Вернуть то, что копировали раньше</strong>　·　7 с</summary>
+
+История буфера по умолчанию выключена. Если вы ее включили, нажмите на левую капсулу, откройте **Буфер обмена** и выберите нужную строку. В документе нажмите <kbd>Ctrl</kbd> + <kbd>V</kbd>. Так можно вернуть тираж, даже если последней копировали дату.
+
+<p align="center">
+  <a href="docs/demos/clipboard.mp4?raw=true">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/demos/clipboard-still.webp">
+      <img src="docs/demos/clipboard.webp" width="100%" alt="Из истории выбрана строка «Тираж 200 экземпляров». После вставки она появляется в Блокноте.">
+    </picture>
+  </a>
+</p>
+
+</details>
+
+### Таймер и зоны окон
+
+<details>
+<summary><strong>Оставить таймер на виду</strong>　·　6 с</summary>
+
+Нажмите **Фокус 25 мин** под приветствием. Закройте главную панель или продолжайте работу. Оставшееся время видно рядом с приложениями, таймер можно поставить на паузу.
+
+<p align="center">
+  <a href="docs/demos/focus.mp4?raw=true">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/demos/focus-still.webp">
+      <img src="docs/demos/focus.webp" width="625" alt="После запуска фокуса на панели появляется обратный отсчет.">
+    </picture>
+  </a>
+</p>
+
+</details>
+
+<details>
+<summary><strong>Поставить окно на половину экрана</strong>　·　9 с</summary>
+
+Возьмите окно за заголовок и доведите указатель до самого верхнего края, подальше от углов. Наведите его на ячейку схемы и отпустите кнопку мыши после подсветки области. <kbd>Esc</kbd> отменит выбор.
+
+<p align="center">
+  <a href="docs/demos/zones.mp4?raw=true">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/demos/zones-still.webp">
+      <img src="docs/demos/zones.webp" width="100%" alt="Блокнот перетаскивают к верхнему краю и размещают в левой половине экрана.">
+    </picture>
+  </a>
+</p>
+
+</details>
+
+В разделе **Настройки → Панель → Зоны окон** можно оставить [все шесть схем](docs/zones.png), выбрать одну для каждого экрана или отключить зоны. Для вертикального монитора схемы поворачиваются.
+
+<details>
+<summary><strong>Как избежать двух полосок с макетами в Windows 11</strong></summary>
+
+Оставьте системные макеты и включите в Liquid режим **Shift**. Для вызова зон удерживайте <kbd>Shift</kbd> во время переноса окна.
+
+Если хотите вызывать Liquid только у верхнего края, откройте **Параметры Windows → Система → Многозадачность → Прикрепить окна**. Снимите флажок показа макетов при перетаскивании окна к верхней части экрана. В Liquid выберите **Сверху**. В Windows 10 достаточно выбрать **Сверху** в самом Liquid.
+
+[Посмотреть настройки панели и зон (скриншот)](docs/browser.png)
+
+</details>
+
+[↑ К оглавлению](#оглавление)
 
 ## RustyFiles
 
@@ -28,7 +128,7 @@
 
 **Попробуйте на двух папках.** Откройте первую, нажмите <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd> и перейдите к копии во второй панели. Пути и содержимое обеих папок видны одновременно. Клавиша <kbd>F6</kbd> переключает активную сторону.
 
-**33 коротких ролика.** Раскройте название действия, чтобы увидеть его на странице. Щелчок по записи открывает MP4. [Обложка без анимации](docs/hero-still.webp).
+**[Расширенный обзор · 50 секунд](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid.mp4)** — от сравнения двух папок до готовой подборки файлов для отправки.
 
 ### Проверить, каких файлов не хватает в копии
 
@@ -304,13 +404,15 @@
 
 </details>
 
+[↑ К оглавлению](#оглавление)
+
 ## Замеры
 
 Мы сравнили встроенный RustyFiles и Проводник на одних и тех же файлах в **Windows 10 22H2**. У виртуальной машины четыре виртуальных процессора, 4 ГиБ памяти и один диск NTFS. Окна уже открыты, кеш прогрет. Для каждой задачи провели восемь пар замеров, чередуя порядок программ.
 
 [![Время в миллисекундах. Папка с 10 000 файлов — 156,5 у RustyFiles и 202,5 у Проводника. Со 100 000 файлов — 241,5 и 258,5. Копирование 2 000 файлов — 2 902,5 и 4 076. Один файл — 169 и 105.](docs/measurements/timings.svg)](docs/benchmarks.md)
 
-- **2 000 файлов по 4 КиБ.** RustyFiles закончил раньше во всех восьми парах. По медиане на копирование ушло на **28,8% меньше времени**. Содержимое каждой копии проверили по SHA-256.
+- **2 000 файлов по 4 КиБ.** В каждой из восьми пар RustyFiles закончил раньше. Медиана времени копирования составила **2,90 с у RustyFiles и 4,08 с у Проводника**. В этой задаче RustyFiles потратил на **28,8% меньше времени**. Содержимое каждой копии проверили по SHA-256.
 - **Один файл на 128 МиБ.** Проводник закончил раньше в семи из восьми пар. Медиана у него 105 мс, у RustyFiles 169 мс.
 - **Большие папки.** Мы засекали время от нажатия <kbd>Enter</kbd> до появления первых имен. В папке с 10 000 файлов RustyFiles опередил Проводник во всех восьми парах. При 100 000 файлов разница медиан составила 17 мс, разброс между повторами был больше.
 
@@ -357,96 +459,18 @@
 
 </details>
 
-## Рабочий стол
+[↑ К оглавлению](#оглавление)
 
-Нажмите на приветствие, чтобы открыть задачи, таймер, буфер обмена, уведомления и модули. Нажмите на часы, чтобы открыть календарь. Четыре точки в центре панели открывают «Пуск». Точка у значка приложения означает, что оно запущено, полоска отмечает активное окно.
+## Главная панель, нагрузка и Steam
 
-<details>
-<summary><strong>Найти приложение с клавиатуры</strong>　·　7 с</summary>
-
-Нажмите на четыре точки в центре панели и введите часть названия. Выберите результат, чтобы открыть приложение или закрепить его на панели. В ролике запрос «note» находит Блокнот.
-
-<p align="center">
-  <a href="docs/demos/launcher.mp4?raw=true">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/demos/launcher-still.webp">
-      <img src="docs/demos/launcher.webp" width="100%" alt="Поиск в меню «Пуск» находит Блокнот и показывает доступные действия.">
-    </picture>
-  </a>
-</p>
-
-</details>
-
-### Вернуть то, что копировали раньше
-
-История буфера по умолчанию выключена. Если вы ее включили, нажмите на приветствие, откройте **Буфер обмена** и выберите нужную строку. В документе нажмите <kbd>Ctrl</kbd> + <kbd>V</kbd>. Так можно вернуть тираж, даже если последней копировали дату.
-
-<p align="center">
-  <a href="docs/demos/clipboard.mp4?raw=true">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/demos/clipboard-still.webp">
-      <img src="docs/demos/clipboard.webp" width="100%" alt="Из истории выбрана строка «Тираж 200 экземпляров». После вставки она появляется в Блокноте.">
-    </picture>
-  </a>
-</p>
-
-<details>
-<summary><strong>Оставить таймер на виду</strong>　·　6 с</summary>
-
-Нажмите **Фокус 25 мин** под приветствием. Закройте главную панель или продолжайте работу. Оставшееся время видно рядом с приложениями, таймер можно поставить на паузу.
-
-<p align="center">
-  <a href="docs/demos/focus.mp4?raw=true">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/demos/focus-still.webp">
-      <img src="docs/demos/focus.webp" width="625" alt="После запуска фокуса на панели появляется обратный отсчет.">
-    </picture>
-  </a>
-</p>
-
-</details>
-
-<details>
-<summary><strong>Поставить окно на половину экрана</strong>　·　9 с</summary>
-
-Возьмите окно за заголовок и доведите указатель до самого верхнего края, подальше от углов. Наведите его на ячейку схемы и отпустите кнопку мыши после подсветки области. <kbd>Esc</kbd> отменит выбор.
-
-<p align="center">
-  <a href="docs/demos/zones.mp4?raw=true">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/demos/zones-still.webp">
-      <img src="docs/demos/zones.webp" width="100%" alt="Блокнот перетаскивают к верхнему краю и размещают в левой половине экрана.">
-    </picture>
-  </a>
-</p>
-
-</details>
-
-[Раскладка у часов](docs/input-language.png) показывает язык ввода активного окна. Значки сети и звука открывают быстрые настройки. Нажмите **В фоне** или <kbd>Win</kbd> + <kbd>B</kbd>, чтобы увидеть фоновые приложения.
-
-В разделе **Настройки → Панель → Зоны окон** можно оставить [все шесть схем](docs/zones.png), выбрать одну для каждого экрана или отключить зоны. Для вертикального монитора схемы поворачиваются.
-
-<details>
-<summary><strong>Как избежать двух полосок с макетами в Windows 11</strong></summary>
-
-Оставьте системные макеты и включите в Liquid режим **Shift**. Для вызова зон удерживайте <kbd>Shift</kbd> во время переноса окна.
-
-Если хотите вызывать Liquid только у верхнего края, откройте **Параметры Windows → Система → Многозадачность → Прикрепить окна**. Снимите флажок показа макетов при перетаскивании окна к верхней части экрана. В Liquid выберите **Сверху**. В Windows 10 достаточно выбрать **Сверху** в самом Liquid.
-
-[Открыть настройки панели и зон](docs/browser.png)
-
-</details>
-
-## Нагрузка и Steam
-
-Steam перестал скачивать данные. Возможно, он распаковывает обновление. Откройте приветствие, посмотрите этап обновления Steam и проверьте, на какой диск идет запись. Если компьютер тормозит, нажмите на показатель процессора или памяти, чтобы увидеть приложения с самой большой нагрузкой.
+Steam перестал скачивать данные. Возможно, он распаковывает обновление. Нажмите на левую капсулу, посмотрите этап обновления Steam и проверьте, на какой диск идет запись. Если компьютер тормозит, нажмите на показатель процессора или памяти, чтобы увидеть приложения с самой большой нагрузкой.
 
 [По умолчанию видна только карточка Steam](docs/central.png). Остальные можно включить в **Настройки → Модули**. Правый щелчок по карточке открывает этот же раздел. [Так выглядит панель со всеми четырьмя модулями](docs/activity.png).
 
 <details>
 <summary><strong>Посмотреть, куда Steam загружает игру</strong>　·　5 с</summary>
 
-Нажмите на приветствие и найдите карточку **Steam**. Она показывает этап обновления и доступное место на диске загрузки. Нажмите на нее, чтобы перейти к загрузкам клиента. Liquid читает локальные данные Steam, вход в аккаунт не нужен. В ролике использованы демонстрационные данные.
+На главной панели найдите карточку **Steam**. Она показывает этап обновления и доступное место на диске загрузки. Нажмите на нее, чтобы перейти к загрузкам клиента. Liquid читает локальные данные Steam, вход в аккаунт не нужен. В ролике использованы демонстрационные данные.
 
 <p align="center">
   <a href="docs/demos/steam.mp4?raw=true">
@@ -491,6 +515,10 @@ Steam перестал скачивать данные. Возможно, он �
 
 </details>
 
+**Фоновые задачи** снижают приоритет собственной работы Liquid, например поиска приложений. Скоростью установки игр и настройками Steam модуль не управляет. [Так выглядит статистика по дискам](docs/disk-activity.png).
+
+### Процессор и память
+
 <details>
 <summary><strong>Понять, что нагружает процессор</strong>　·　11 с</summary>
 
@@ -523,8 +551,6 @@ Steam перестал скачивать данные. Возможно, он �
 
 </details>
 
-**Фоновые задачи** снижают приоритет собственной работы Liquid, например поиска приложений. Скоростью установки игр и настройками Steam модуль не управляет. [Так выглядит статистика по дискам](docs/disk-activity.png).
-
 <details>
 <summary><strong>Настройки модулей и контроль памяти</strong></summary>
 
@@ -535,6 +561,8 @@ Steam перестал скачивать данные. Возможно, он �
 В виджете **Память → Освободить** выберите свернутое окно, сверьте заголовок и нажмите **Закрыть окно**. Приложение получит обычную просьбу о закрытии. Оно может запросить сохранение или остаться в трее. Liquid не завершает процессы принудительно и не сбрасывает системный кеш.
 
 </details>
+
+[↑ К оглавлению](#оглавление)
 
 ## Оформление
 
@@ -593,22 +621,6 @@ Steam перестал скачивать данные. Возможно, он �
 В **Настройки → Панель** выберите верхний или нижний край и свои значки для «Пуска» и папки. В строке **Индикаторы** можно перенести часы, язык и виджеты влево. Приложения останутся в центре.
 
 <details>
-<summary><strong>Подогнать обои под экран</strong>　·　15 с</summary>
-
-В **Настройки → Обои** выберите изображение из галереи или со своего диска. Настройте масштаб и положение в кадре и нажмите **На рабочий стол**. Liquid сохранит подготовленную копию. Исходный файл останется без изменений.
-
-<p align="center">
-  <a href="docs/demos/wallpaper.mp4?raw=true">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/demos/wallpaper-still.webp">
-      <img src="docs/demos/wallpaper.webp" width="100%" alt="Пользователь выбирает зеленые волны, сдвигает кадр и меняет фон рабочего стола.">
-    </picture>
-  </a>
-</p>
-
-</details>
-
-<details>
 <summary><strong>Разобраться в обновлении</strong>　·　7 с</summary>
 
 Откройте **Настройки → Обновления**. Переключайте карточки стрелками. На главной панели иллюстрации открываются по нажатию на приветствие, если хватает места.
@@ -625,6 +637,33 @@ Steam перестал скачивать данные. Возможно, он �
 </details>
 
 <details>
+<summary><strong>Как включить анимацию окон и температуру процессора</strong></summary>
+
+В **Оформление → Свернуть и восстановить** выберите **Системная**, **Плавная** или **В значок**. Эффект действует при нажатии на значок работающей программы в Liquid. Для игр, защищенных окон и неподдерживаемых режимов остается системная анимация.
+
+В разделе **Процессы** включите **Температура процессора**. Нужен доступный датчик LibreHardwareMonitor или OpenHardwareMonitor. Данные запрашиваются при просмотре процессов или карточки процессора. Если датчик недоступен, Liquid сообщает об этом. Драйверы не устанавливаются.
+
+</details>
+
+### Обои и стекло
+
+<details>
+<summary><strong>Подогнать обои под экран</strong>　·　15 с</summary>
+
+В **Настройки → Обои** выберите изображение из галереи или со своего диска. Настройте масштаб и положение в кадре и нажмите **На рабочий стол**. Liquid сохранит подготовленную копию. Исходный файл останется без изменений.
+
+<p align="center">
+  <a href="docs/demos/wallpaper.mp4?raw=true">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/demos/wallpaper-still.webp">
+      <img src="docs/demos/wallpaper.webp" width="100%" alt="Пользователь выбирает зеленые волны, сдвигает кадр и меняет фон рабочего стола.">
+    </picture>
+  </a>
+</p>
+
+</details>
+
+<details>
 <summary><strong>Как подогнать изображение или включить видеообои</strong></summary>
 
 1. Откройте **Настройки → Обои**. Выберите фон в галерее, откройте «Изображения», «Загрузки» или перейдите к файлу через диски.
@@ -632,15 +671,6 @@ Steam перестал скачивать данные. Возможно, он �
 3. Для экрана блокировки нажмите **На экран блокировки**. Если Windows ограничивает смену фона, откройте **Экран блокировки** внизу раздела. Там же можно включить показ того же фона при входе. Шрифт системных часов задает Windows.
 
 Для живого фона выберите локальное видео MP4, M4V или WMV и нажмите **Включить видео без звука**. Нужен поддерживаемый Windows кодек. Видео повторяется на одном мониторе и приостанавливается при блокировке, в игре или когда фон закрыт развернутым окном. Нажмите **Выключить**, чтобы вернуться к обычным обоям.
-
-</details>
-
-<details>
-<summary><strong>Как включить анимацию окон и температуру процессора</strong></summary>
-
-В **Оформление → Свернуть и восстановить** выберите **Системная**, **Плавная** или **В значок**. Эффект действует при нажатии на значок работающей программы в Liquid. Для игр, защищенных окон и неподдерживаемых режимов остается системная анимация.
-
-В разделе **Процессы** включите **Температура процессора**. Нужен доступный датчик LibreHardwareMonitor или OpenHardwareMonitor. Данные запрашиваются при просмотре процессов или карточки процессора. Если датчик недоступен, Liquid сообщает об этом. Драйверы не устанавливаются.
 
 </details>
 
@@ -664,6 +694,8 @@ Steam перестал скачивать данные. Возможно, он �
 
 </details>
 
+[↑ К оглавлению](#оглавление)
+
 ## Первый запуск
 
 1. Скачайте **[Smooth-Liquid-Setup.exe](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid-Setup.exe)**. Размер файла — 55,7 МиБ. Все модули уже внутри. Учетная запись GitHub и права администратора не нужны. Если запущен оригинальный Smooth, сначала выйдите из него через меню панели.
@@ -686,6 +718,8 @@ Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
 </details>
 
 [Что входит в выпуск 0.5.22](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.22)　·　[Контрольная сумма](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/SHA256SUMS.txt)　·　[История изменений](CHANGES.md)
+
+[↑ К оглавлению](#оглавление)
 
 ## Диагностика
 
@@ -723,6 +757,8 @@ Liquid записывает только технические события �
 Журнал Liquid включен по умолчанию. Он занимает до **1 МиБ** и хранит до **32 768 записей**. Когда место заканчивается, новые записи заменяют самые старые. Переключатель **Вести журнал Liquid** останавливает запись, сохраненные события остаются доступны. Собственные журналы RustyFiles хранятся отдельно.
 
 </details>
+
+[↑ К оглавлению](#оглавление)
 
 ## Частые вопросы
 
@@ -770,13 +806,17 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 </details>
 
+[↑ К оглавлению](#оглавление)
+
 ## English
 
-**[Download Smooth Liquid 0.5.22 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid-Setup.exe)** · [50-second tour](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid.mp4) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/SHA256SUMS.txt)
+**[Download Smooth Liquid 0.5.22 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid-Setup.exe)** · [16-second overview](docs/smooth-liquid.mp4?raw=true) (Russian UI and captions) · [RustyFiles walkthrough](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid.mp4) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/SHA256SUMS.txt)
 
-Smooth Liquid combines [RustyFiles](#rustyfiles) with a taskbar for Windows 11 and Windows 10 22H2. Compare a working folder against a backup, review two versions of a brief and gather files from several folders in one pass. The taskbar gives you clipboard history, window layouts, process details and Steam download status. The interface is available in English, Russian and Polish.
+Smooth Liquid is a customizable taskbar for Windows 10 22H2 and Windows 11. Pin it to the top or bottom of your screen and match the glass and accent color to your wallpaper. Use [Start](docs/demos/launcher.mp4?raw=true) to find an app, [recover a copied line](docs/demos/clipboard.mp4?raw=true) or [snap a window into place](docs/demos/zones.mp4?raw=true). The interface is available in English, Russian and Polish.
 
-**Try it with your own files.** Open the folder next to Start. Each link below opens a short MP4 with Russian labels.
+The folder next to Start opens [RustyFiles](#rustyfiles), the included file manager. Compare a working folder against a backup, review two versions of a brief or gather files from several folders in one pass.
+
+**Try it with your own files.** Each link below opens a short MP4 with Russian labels.
 
 - [Compare two folders](docs/demos/compare.mp4?raw=true) with **Ctrl+Shift+D** for dual panes and **Shift+F2** to highlight differences in names, sizes or timestamps. **Shift+F5** copies the selection across.
 - [Collect files](docs/demos/shelf.mp4?raw=true) from multiple folders with **Ctrl+Shift+S** and copy them together from the shelf.
@@ -790,14 +830,18 @@ Smooth Liquid combines [RustyFiles](#rustyfiles) with a taskbar for Windows 11 a
 In **Appearance**, select **+** and try the color wheel, brightness slider or a HEX or RGB value. The bar and controls show the result immediately. **Apply** saves the color and shares it with RustyFiles. **Cancel** or **Esc** restores the previous color. The swatch shows the exact RGB value. Controls may use a lighter or darker shade to stay legible.
 
 1. Run the single installer. Choose **Try without installing** to keep your Windows taskbar and shortcuts, or **Install and start** for daily use. The installer is unsigned. Verify its SHA-256 before running it.
-2. Hold the pointer at the bottom edge to reveal the bar. Click the greeting for tasks and Steam downloads or the clock for your calendar. Right-click the clock for settings and exit.
+2. Hold the pointer at the bottom edge to reveal the bar. Click the left capsule (greeting or track title) for tasks and Steam downloads or the clock for your calendar. Right-click the clock for settings and exit.
 3. Open the green folder. Press **Ctrl+Shift+D** for two panes and **Space** for a quick preview. **Settings → Modules** has separate switches for Win+E and opening local folders. Both are on for new installs. Upgrading a RustyFiles profile from 0.5.17 or older enables both once. Later updates respect your choices.
 4. Open **Settings → Diagnostics → Save logs** to save one ZIP covering the last seven days or all retained events. The Liquid journal is capped at 1 MiB. RustyFiles event categories are optional. Inspect `diagnostics.txt` before sharing. Nothing is sent automatically.
 
 Windows 11 supports live window refraction. On Windows 10 you can adjust the taskbar background from 0 to 35% transparency in Appearance. The default is 22%. Icons and text stay opaque. New installations check for and install updates automatically. To go back to the Windows taskbar, exit Smooth Liquid from the clock menu.
 
+[↑ English](#english)
+
 ## Исходный код и лицензия
 
-Smooth Liquid — независимая модификация [Smooth 0.5.0](https://github.com/fursonek/smooth/tree/42bcc18a8b64c7e0c5b82c5d0191aff53a04daea). Версия RustyFiles для Liquid собирается из закрепленной ревизии с [изменениями оформления](tools/rustyfiles). Для роликов и снимков использованы тестовые файлы. Сцена Steam показывает демонстрационные данные. Ролики с замерами сняты отдельно от основной серии тестов.
+Smooth Liquid — независимая модификация [Smooth 0.5.0](https://github.com/fursonek/smooth/tree/42bcc18a8b64c7e0c5b82c5d0191aff53a04daea). Версия RustyFiles для Liquid собирается из закрепленной ревизии с [изменениями оформления](tools/rustyfiles). В 16-секундном обзоре показаны интерфейс Liquid с демонстрационными данными и [снимки окон RustyFiles](tools/tour). Для отдельных роликов использованы тестовые файлы. Сцена Steam показывает демонстрационные данные. Ролики с замерами сняты отдельно от основной серии тестов.
 
 [Сборка и тестирование](BUILDING.md) · [Исходники 0.5.22](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid-0.5.22-source.zip) · [GPL-3.0-only](LICENSE) · [Сторонние компоненты](THIRD-PARTY-NOTICES.txt)
+
+[↑ К оглавлению](#оглавление)
