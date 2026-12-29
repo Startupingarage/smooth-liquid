@@ -22,6 +22,7 @@ use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, FILE_
 use windows::Win32::UI::Shell::*;
 
 mod rustyfiles;
+use crate::diagnostics::{self, Event as Log};
 
 const MAX_ROWS: usize = 96;
 type Outcome<T> = Result<T, &'static str>;
@@ -210,6 +211,10 @@ impl App {
                 }
             });
             if !flag.load(Relaxed) {
+                if result.is_err() {
+                    let event = if usage { Log::UsageError } else if tools.fd && !query.is_empty() { Log::SearchError } else { Log::ListError };
+                    event.record();
+                }
                 link.send(Msg::FilePanel(Reply { serial, path, result }));
             }
         });
@@ -474,7 +479,9 @@ impl App {
         if !self.run.hands_off {
             let profile = self.manager_profile();
             util::thread("liquid-file-theme", move || {
-                let _ = profile.sync();
+                if profile.sync().is_err() {
+                    Log::RfTheme.record();
+                }
             });
         }
     }
@@ -489,13 +496,31 @@ impl App {
         self.close(false);
         self.expect();
         util::thread("liquid-window", move || {
-            if profile.as_mut().is_some_and(|p| p.open(&target).is_ok()) {
+            if let Some(Ok(child)) = profile.as_mut().map(|p| p.open(&target)) {
+                if let Some(mut child) = child.filter(|_| diagnostics::enabled()) {
+                    // Reuse the launch worker. Windows wakes it at process exit;
+                    // a handoff to an existing instance has no persistent waiter.
+                    drop((profile, target, link));
+                    if let Ok(status) = child.wait() {
+                        if status.success() {
+                            Log::RfExit.record();
+                        } else {
+                            Log::RfFault.with(status.code().unwrap_or_default() as u32);
+                        }
+                    }
+                }
                 return;
             }
             match system_window(&target) {
-                Ok(()) if liquid => link.send(Msg::FileWindowFallback),
+                Ok(()) if liquid => {
+                    Log::Fallback.record();
+                    link.send(Msg::FileWindowFallback);
+                }
                 Ok(()) => {}
-                Err(_) => link.send(Msg::FileWindowFailed),
+                Err(_) => {
+                    Log::NoManager.record();
+                    link.send(Msg::FileWindowFailed);
+                }
             }
         });
     }

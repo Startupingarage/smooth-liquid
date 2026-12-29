@@ -29,6 +29,7 @@ pub mod wallpaper;
 pub enum Msg {
     Activity(u64, activity::Status),
     FilePanel(crate::files::Reply),
+    LogExport(crate::diagnostics::Export),
     FileWindowFailed,
     FileWindowFallback,
     Key(os::keys::Key),

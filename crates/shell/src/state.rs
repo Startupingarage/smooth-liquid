@@ -88,12 +88,13 @@ pub enum Page {
     Ai,
     Feeds,
     Privacy,
+    Diagnostics,
     Updates,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 13] =
-        [Page::General, Page::Look, Page::Bar, Page::Modules, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::Updates, Page::About];
+    pub const ALL: [Page; 14] =
+        [Page::General, Page::Look, Page::Bar, Page::Modules, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::Diagnostics, Page::Updates, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -227,6 +228,7 @@ pub enum Act {
     Autostart(bool),
     ClaudeSetup,
     /// Ask for a new version now.
+    Diagnostics(crate::diagnostics::Action),
     LookForUpdate,
     Update,
     ColorPicker,
@@ -418,6 +420,7 @@ pub struct State {
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
+    pub diagnostics: crate::diagnostics::Options,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
@@ -512,6 +515,7 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             github: vec![],
+            diagnostics: Default::default(),
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],

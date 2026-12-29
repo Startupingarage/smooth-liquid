@@ -386,6 +386,7 @@ impl App {
                 self.st.claude_ready = crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
+            Act::Diagnostics(a) => self.diagnostics_action(a),
             Act::LookForUpdate => self.look_for_update(),
             Act::Update => self.start_update(false),
             Act::ColorPicker => {

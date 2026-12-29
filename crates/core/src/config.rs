@@ -208,6 +208,8 @@ pub struct General {
     pub updates: bool,
     /// Legacy profiles without this flag keep their check-only behavior.
     pub auto_install_updates: bool,
+    /// Only typed local events, capped at one MiB. No automatic uploads.
+    pub diagnostics: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -382,6 +384,7 @@ impl Default for General {
             welcomed: false,
             updates: false,
             auto_install_updates: false,
+            diagnostics: true,
         }
     }
 }

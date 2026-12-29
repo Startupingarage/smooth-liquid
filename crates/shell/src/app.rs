@@ -1,6 +1,7 @@
 // Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! The program: one thread that waits, hears what happened, changes the state and repaints
 //! what the change touched. Between events it sleeps.
+use crate::diagnostics::{self, Event as Log};
 use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg};
 use crate::overlay::{in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
@@ -247,8 +248,11 @@ fn needs_notifications(cfg: &Config) -> bool {
 
 impl App {
     pub fn new(run: Run) -> Result<App> {
+        let started = Instant::now();
         let _ = std::fs::create_dir_all(util::data_dir());
         let mut cfg = Config::load(&file("config.toml"));
+        diagnostics::configure(cfg.general.diagnostics);
+        if run.trial { Log::Trial } else { Log::Started }.record();
         let migrated_folders = !run.trial && !run.hands_off && cfg.apply_folder_defaults();
         if run.hands_off {
             cfg.look.request_borderless = false;
@@ -377,6 +381,8 @@ impl App {
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
         }
+        Log::Ready.elapsed(started);
+        diagnostics::request_flush();
         Ok(a)
     }
 
@@ -855,6 +861,7 @@ impl App {
                 self.later(Tick::Display, 400);
             }
             Ev::Resumed => {
+                Log::Resume.record();
                 self.wallpaper();
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
@@ -873,6 +880,7 @@ impl App {
             }
             Ev::Power => self.power(),
             Ev::Explorer => {
+                Log::Restored.record();
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if self.protected && self.st.cfg.general.replace_taskbar {
                     taskbar::cover_again();
@@ -884,8 +892,10 @@ impl App {
                 self.after(Tick::Cover, 1500);
             }
             Ev::Ending => {
+                Log::SessionEnd.record();
                 self.screen_time();
                 self.save();
+                diagnostics::request_flush();
             }
             Ev::Folder(path) => {
                 if self.protected && self.st.cfg.modules.folders && !self.game {
@@ -1005,6 +1015,7 @@ impl App {
     pub fn message(&mut self, m: Msg) {
         let st = &mut self.st;
         match m {
+            Msg::LogExport(result) => self.diagnostics_done(result),
             Msg::FilePanel(reply) => self.file_reply(reply),
             Msg::FileWindowFallback => self.say(tr("Files"), tr("RustyFiles unavailable. Opened Windows Explorer.")),
             Msg::FileWindowFailed => self.say(tr("Files"), tr("Cannot open the file manager")),
@@ -1225,18 +1236,21 @@ impl App {
                 }
             }
             Msg::Downloaded(bytes) => {
+                Log::UpdateFetched.record();
                 self.pending_update = Some(bytes);
                 st.update.stage = Stage::Waiting;
                 self.dirty |= topic::UPDATE;
                 self.install_when_idle();
             }
             Msg::Updated(Ok(())) => {
+                Log::Updated.record();
                 st.update.stage = Stage::Ready;
                 self.dirty |= topic::UPDATE;
                 self.keep_timer();
                 self.quit();
             }
             Msg::Updated(Err(e)) => {
+                Log::UpdateFailed.record();
                 if self.panel() != Some(&What::Update) {
                     self.say(tr("That did not work"), &e);
                 }
@@ -1423,6 +1437,11 @@ impl App {
             tray::stop();
             taskbar::give_back(Duration::ZERO);
             self.reserve();
+            match reason {
+                "display-build" => Log::DisplayBuild,
+                "watcher-unavailable" => Log::GuardLost,
+                _ => Log::DisplayLost,
+            }.record();
             crate::guard::record(reason);
         }
     }
@@ -1443,6 +1462,7 @@ impl App {
             return;
         }
         if !self.protected {
+            Log::Protected.record();
             self.protected = true;
             self.take_over();
             if self.st.cfg.modules.folders {
@@ -1461,6 +1481,7 @@ impl App {
             && !self.run.hands_off
             && std::env::current_exe().is_ok_and(|exe| if on { self.protected && crate::folder_default::enable(&exe).is_ok() } else { crate::folder_default::disable(&exe) });
         if !ok {
+            Log::FolderError.record();
             self.st.cfg.modules.folders = !on;
             self.unsaved.config = true;
             self.after(Tick::Save, 400);
@@ -2009,8 +2030,16 @@ impl App {
 
     fn notes(&mut self, e: notify::Event) {
         match e {
-            notify::Event::Denied => self.st.notes_denied = true,
+            notify::Event::Denied => {
+                if !self.st.notes_denied {
+                    Log::NotesDenied.record();
+                }
+                self.st.notes_denied = true;
+            }
             notify::Event::All(v, new) => {
+                if self.st.notes_denied {
+                    Log::NotesAllowed.record();
+                }
                 self.st.notes_denied = false;
                 self.st.notes = v;
                 // Pictures of people go when their messages do.
@@ -2274,6 +2303,7 @@ impl App {
             || self.shown.menu.is_some()
             || self.click_protected()
             || self.unsaved.config
+            || matches!(self.st.diagnostics.export, diagnostics::Export::Busy)
             || self.unsaved.todos
             || self.unsaved.stash
             || self.unsaved.own
@@ -2304,6 +2334,11 @@ impl App {
 
     fn newest(&mut self, a: Answer) {
         self.checking = false;
+        match &a {
+            Answer::Newest(_) => Log::UpdateOk,
+            Answer::Nothing => Log::UpdateMissing,
+            Answer::Silence => Log::UpdateOffline,
+        }.record();
         let u = &mut self.st.update;
         let asked = u.stage == Stage::Looking;
         self.dirty |= topic::UPDATE;
@@ -2366,6 +2401,10 @@ impl App {
         let now = self.st.cfg.clone();
         if was == now {
             return;
+        }
+        if was.general.diagnostics != now.general.diagnostics {
+            diagnostics::configure(now.general.diagnostics);
+            Log::Enabled.record();
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
@@ -2473,6 +2512,7 @@ impl App {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();
         }
         if !ok {
+            Log::SaveError.record();
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
             self.later(Tick::Save, 30_000);

@@ -4,6 +4,7 @@
 mod load;
 mod theme;
 use super::{Manager, Outcome};
+use crate::diagnostics::Event as Log;
 use smooth_core::color::Palette;
 use smooth_core::config::FileGlass;
 use smooth_core::store::write_atomic;
@@ -209,31 +210,43 @@ impl Options {
         Ok(())
     }
 
-    pub fn open(&mut self, target: &Manager) -> Outcome<()> {
+    pub fn open(&mut self, target: &Manager) -> Outcome<Option<std::process::Child>> {
+        let since = std::time::Instant::now();
         let root = manager_dir();
         let mut adaptive = PREPARE.lock().unwrap_or_else(|e| e.into_inner());
         let load_adaptive = self.file_glass == FileGlass::Auto && self.material == "glass";
         let load = load_adaptive.then(load::begin);
-        let exe = install(&root)?;
+        let exe = install(&root).inspect_err(|_| Log::RfInstall.record())?;
         // A missing counter or slow provider must never block folder navigation.
         self.adjust_glass(load.and_then(|rx| rx.recv_timeout(std::time::Duration::from_millis(95)).ok()));
         let profile = root.join("profile");
         *adaptive = load_adaptive.then_some(self.material);
-        self.prepare(&profile)?;
-        let mut cmd = launch(&exe, &profile, target)?;
-        let mut child = cmd.spawn().map_err(|_| BAD_FILE)?;
+        self.prepare(&profile).inspect_err(|_| Log::RfPrepare.record())?;
+        let mut cmd = launch(&exe, &profile, target).inspect_err(|_| Log::RfPrepare.record())?;
+        let mut child = cmd.spawn().map_err(|error| {
+            Log::RfSpawn.with(error.raw_os_error().unwrap_or_default() as u32);
+            BAD_FILE
+        })?;
+        Log::RfStart.elapsed(since);
         drop(adaptive);
         // Forwarding to an existing manager exits successfully. A loader error
         // on a cold launch should leave the folder accessible in the fallback.
         for _ in 0..10 {
             std::thread::sleep(std::time::Duration::from_millis(50));
             match child.try_wait() {
-                Ok(Some(status)) => return status.success().then_some(()).ok_or(BAD_FILE),
+                Ok(Some(status)) if status.success() => {
+                    Log::RfForward.elapsed(since);
+                    return Ok(None);
+                }
+                Ok(Some(status)) => {
+                    Log::RfFault.with(status.code().unwrap_or_default() as u32);
+                    return Err(BAD_FILE);
+                }
                 Ok(None) => (),
                 Err(_) => break,
             }
         }
-        Ok(())
+        Ok(Some(child))
     }
 }
 

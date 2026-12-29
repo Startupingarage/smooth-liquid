@@ -354,6 +354,21 @@ mod tests {
                         assert_eq!(cfg.look.glass_preset, choice);
                     }
                 }
+                {
+                    use crate::diagnostics::{Action, Export, Period};
+                    let page = What::Settings(Page::Diagnostics);
+                    let mut controls = spots(&gfx, &local, ctx, &page);
+                    controls.extend(spots_at(&gfx, &local, ctx, &page, Some(999.)));
+                    for action in [Action::Period(Period::Week), Action::Period(Period::All), Action::RustyFiles, Action::Save] {
+                        assert!(controls.iter().any(|s| matches!(s.act, Act::Diagnostics(a) if a == action)), "unreachable at {w}x{h}");
+                    }
+                    local.diagnostics.export = Export::Busy;
+                    let saving = spots_at(&gfx, &local, ctx, &page, Some(999.));
+                    assert!(!saving.iter().any(|s| matches!(s.act, Act::Diagnostics(_))));
+                    local.diagnostics.export = Export::Saved("example.zip".into(), 1025);
+                    let saved = spots_at(&gfx, &local, ctx, &page, Some(999.));
+                    assert!(saved.iter().any(|s| matches!(s.act, Act::Diagnostics(Action::Reveal))));
+                }
                 let page = What::Settings(Page::Modules);
                 let controls = spots(&gfx, &local, ctx, &page);
                 assert!(controls.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Launch))));

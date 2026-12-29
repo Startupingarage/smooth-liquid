@@ -31,6 +31,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
+        Page::Diagnostics => (g::FILE, tr("Diagnostics")),
         Page::Updates => (g::DOWNLOAD, tr("Updates")),
         Page::About => (g::INFO, tr("About")),
     }
@@ -437,6 +438,83 @@ fn edge_refraction(l: &mut List) {
     }
 }
 
+fn diagnostics(l: &mut List) {
+    use crate::diagnostics::{Action, Export, Period};
+    let st = l.ui.st;
+    let d = &st.diagnostics;
+    let c = l.ui.c;
+    let enabled = st.cfg.general.diagnostics;
+    let busy = matches!(d.export, Export::Busy);
+    l.toggle(tr("Keep a local log"), tr("Liquid keeps up to 1 MiB. New events replace the oldest ones when full."), enabled, |cfg| cfg.general.diagnostics ^= true);
+    if enabled && crate::diagnostics::unavailable() {
+        l.note(tr("Cannot write the log. Check free space and folder permissions."));
+    } else if !enabled {
+        l.note(tr("Recording is off. You can still export saved events."));
+    }
+    l.section(tr("Export logs"));
+    let periods = [(tr("Last 7 days"), Period::Week), (tr("All history"), Period::All)];
+    let width = periods.iter().map(|(name, _)| l.ui.p.measure(name, 12.5, 600)).fold(0., f32::max);
+    let compact = l.a.w < 2. * (width + 34.) + 144.;
+    let area = l.a.cut_top(if compact { 92. } else { 60. }).inset(0., 3.);
+    if !l.dry {
+        l.ui.p.fill(area, ROW_RADIUS, c.card);
+        let mut line = area.inset(ROW_PAD, 0.);
+        let picker = if compact {
+            l.ui.text(tr("Period"), line.cut_top(34.), 13.5, 400, c.text);
+            line.cut_top(36.)
+        } else {
+            let r = line.cut_right(2. * (width + 34.));
+            l.ui.text(tr("Period"), line, 13.5, 400, c.text);
+            r.center(r.w, 36.)
+        };
+        let buttons = periods.map(|(name, p)| (name.to_owned(), p == d.period, if busy { Act::None } else { Act::Diagnostics(Action::Period(p)) }));
+        let from = l.ui.out.spots.len();
+        l.ui.segments(picker, &buttons);
+        for spot in &mut l.ui.out.spots[from..] {
+            spot.detail = tr("Period").into();
+        }
+    }
+    l.switch(tr("Include RustyFiles"), tr("Add error categories and rendering events from its own logs. The original messages stay on this PC."), d.rustyfiles,
+        if busy { Act::None } else { Act::Diagnostics(Action::RustyFiles) });
+    let label = if busy { tr("Saving…") } else { tr("Save logs") };
+    let w = l.ui.p.measure(label, 13., 600) + 52.;
+    let compact = l.a.w < w + 230.;
+    let area = l.a.cut_top(if compact { 112. } else { 82. }).inset(0., 3.);
+    if !l.dry {
+        l.ui.p.fill(area, 18., c.accent.alpha(if c.dark { 0.12 } else { 0.16 }));
+        let mut line = area.inset(ROW_PAD, 0.);
+        let action = if compact {
+            let r = line.cut_bottom(47.);
+            rect(r.x, r.y, r.w, 35.)
+        } else {
+            let r = line.cut_right(w);
+            line.cut_right(8.);
+            r.center(r.w, 36.)
+        };
+        if line.w > 205. {
+            l.ui.p.icon(g::FILE, line.cut_left(27.), 19., c.accent);
+            line.cut_left(7.);
+        }
+        let mut block = line.center(line.w, 42.);
+        l.ui.text(tr("One ZIP archive"), block.cut_top(23.), 14., 600, c.text);
+        l.ui.text(if d.rustyfiles { "Liquid + RustyFiles" } else { "Liquid" }, block, 12., 400, c.dim);
+        l.ui.button(action, Some(g::DOWNLOAD), label, if busy { Kind::Normal } else { Kind::Primary }, if busy { Act::None } else { Act::Diagnostics(Action::Save) })
+            .detail = periods[usize::from(d.period == Period::All)].0.into();
+    }
+    match &d.export {
+        Export::Saved(path, bytes) => {
+            let filename = path.file_name().unwrap_or_default().to_string_lossy();
+            let title = format!("{} · {} {}", tr("Logs saved"), bytes.div_ceil(1024), smooth_core::i18n::unit("KB"));
+            l.button(&title, &filename, tr("Show in folder"), Act::Diagnostics(Action::Reveal));
+        }
+        Export::Failed => l.note(tr("Could not save logs. Check the folder and free space.")),
+        Export::Exists => l.note(tr("This file already exists. Choose a different name.")),
+        _ => {}
+    }
+    l.a.cut_top(8.);
+    l.note(tr("The report contains event times, versions and error codes. It excludes paths, file names, notifications and clipboard contents. Nothing is sent automatically."));
+}
+
 fn rows(l: &mut List, p: Page) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -713,6 +791,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
         }
+        Page::Diagnostics => diagnostics(l),
         Page::Privacy => {
             l.section(tr("What stays here"));
             l.note(tr("There is no account and no tracking. Notes, codes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));

@@ -4,12 +4,12 @@
   <strong>Windows 11 и Windows 10 22H2 · x64</strong>　·　Русский, English, Polski
 </p>
 <p align="center">
-  <strong><a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.19/Smooth-Liquid-Setup.exe">Скачать 0.5.19 для Windows x64</a></strong>　·
-  <a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.19/Smooth-Liquid.mp4">Смотреть 32 секунды</a>　·
+  <strong><a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid-Setup.exe">Скачать 0.5.20 для Windows x64</a></strong>　·
+  <a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid.mp4">Смотреть 32 секунды</a>　·
   <a href="#english">English</a>
 </p>
 
-<a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.19/Smooth-Liquid.mp4">
+<a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid.mp4">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/cover.png">
     <img src="docs/tour.webp" width="100%" alt="Smooth Liquid. От приветствия и таймера до карточки Steam, двух папок в RustyFiles и раскладки окон">
@@ -17,15 +17,15 @@
 </a>
 <p align="center">
   <a href="docs/cover.png">Обложка без анимации</a>　·
-  <a href="https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.19">Выпуск 0.5.19</a>　·
-  <a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.19/SHA256SUMS.txt">SHA-256</a>　·
+  <a href="https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.20">Выпуск 0.5.20</a>　·
+  <a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/SHA256SUMS.txt">SHA-256</a>　·
   <a href="BUILDING.md">Сборка</a>　·
   <a href="CHANGES.md">История изменений</a>
 </p>
 
 ## Первый запуск
 
-1. Скачайте **[Smooth-Liquid-Setup.exe](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.19/Smooth-Liquid-Setup.exe)**. Размер файла — 55,4 МиБ. Все модули уже внутри. Учетная запись GitHub и права администратора не нужны. Если запущен оригинальный Smooth, сначала выйдите из него через меню панели.
+1. Скачайте **[Smooth-Liquid-Setup.exe](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid-Setup.exe)**. Размер файла — 55,4 МиБ. Все модули уже внутри. Учетная запись GitHub и права администратора не нужны. Если запущен оригинальный Smooth, сначала выйдите из него через меню панели.
 2. Выберите **Попробовать без установки**, чтобы посмотреть интерфейс. Панель задач Windows, открытие папок и системные сочетания клавиш останутся на месте.
 3. Для постоянной работы выберите **Установить и запустить**. Если уже пробуете Liquid, закройте пробную версию и снова откройте EXE. Ярлык появится в меню «Пуск».
 
@@ -40,17 +40,32 @@
 Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
 ```
 
-Сравните полученное значение со строкой установщика в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.19/SHA256SUMS.txt). Если значения различаются, не запускайте файл. Установщик пока без цифровой подписи издателя.
+Сравните полученное значение со строкой установщика в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/SHA256SUMS.txt). Если значения различаются, не запускайте файл. Установщик пока без цифровой подписи издателя.
 
 </details>
 
-## Что изменилось в 0.5.19
+## Что изменилось в 0.5.20
 
-- **Спокойнее стекло.** У капсул и меню остался мягкий верхний блик. В RustyFiles фон и адресная строка нейтральные, цвет темы выделяет значки и прямую линию под активной вкладкой.
-- **Один файловый менеджер.** В комплекте остался RustyFiles. Если он не запустится, папка откроется в Проводнике Windows.
-- **Диспетчер задач в один клик.** В раскрытых виджетах процессора и памяти появилась кнопка в правом верхнем углу.
+Теперь для разбора сбоя достаточно одного ZIP. Откройте **Настройки → Диагностика** и нажмите **Сохранить логи**. По умолчанию в отчет попадут последние семь дней. Для более старых событий выберите **Вся история**.
 
-Уже пользуетесь Liquid? Выберите **Настройки → Обновления → Проверить сейчас** или запустите новый EXE поверх установленной версии. После обновления дождитесь завершения операций с файлами, закройте старые окна RustyFiles и откройте зеленую папку. Так запустится новая версия менеджера.
+<details>
+<summary><strong>Как подготовить отчет и что в нем будет</strong></summary>
+
+<p align="center">
+  <img src="docs/diagnostics.png" width="780" alt="Раздел Диагностика. Период отчета, переключатель RustyFiles и кнопка сохранения ZIP">
+</p>
+
+1. Воспроизведите проблему и запомните примерное время.
+2. Если сбой связан с файловым менеджером, оставьте включенным **Добавить журнал RustyFiles**.
+3. Выберите папку для ZIP. Откройте внутри файл `diagnostics.txt`, проверьте его и передайте архив тому, кто поможет разобраться. Время в отчете указано в UTC.
+
+Liquid записывает только технические события и числовые показатели. Тексты уведомлений, буфер обмена, имена документов, пути и дампы в отчет не включаются. Для RustyFiles добавляются категории известных событий без исходных сообщений. Ничего не отправляется автоматически.
+
+Журнал Liquid включен по умолчанию. Он занимает до **1 МиБ** и хранит до **32 768 записей**. Когда место заканчивается, новые записи заменяют самые старые. Переключатель **Вести журнал Liquid** останавливает запись, сохраненные события остаются доступны. Собственные журналы RustyFiles хранятся отдельно.
+
+</details>
+
+Для обновления выберите **Настройки → Обновления → Проверить сейчас** или запустите установщик поверх текущей версии.
 
 ## Что под рукой
 
@@ -197,7 +212,7 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ## English
 
-**[Download Smooth Liquid 0.5.19 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.19/Smooth-Liquid-Setup.exe)** · [32-second tour](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.19/Smooth-Liquid.mp4) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.19/SHA256SUMS.txt)
+**[Download Smooth Liquid 0.5.20 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid-Setup.exe)** · [32-second tour](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid.mp4) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/SHA256SUMS.txt)
 
 Smooth Liquid is a floating taskbar for Windows 11 and Windows 10 22H2. It includes a Start menu, media controls, window layouts and RustyFiles. The interface is available in English, Russian and Polish.
 
@@ -205,10 +220,12 @@ Smooth Liquid is a floating taskbar for Windows 11 and Windows 10 22H2. It inclu
 2. Hold the pointer at the bottom edge to reveal the bar. Click the greeting for tasks and Steam downloads or the clock for your calendar. Right-click the clock for settings and exit.
 3. Open the green folder. Press **Ctrl+Shift+D** for two panes and **Space** for a quick preview. **Settings → Modules** has separate switches for Win+E and opening local folders. Both are on for new installs. Upgrading a RustyFiles profile from 0.5.17 or older enables both once. Later updates respect your choices.
 
+4. Open **Settings → Diagnostics → Save logs** to save one ZIP covering the last seven days or all retained events. The Liquid journal is capped at 1 MiB. RustyFiles event categories are optional. Inspect `diagnostics.txt` before sharing. Nothing is sent automatically.
+
 Windows 11 supports live window refraction. Windows 10 uses the desktop background and a frosted file manager. Automatic updates are enabled for new installations. To go back to the Windows taskbar, exit Smooth Liquid from the clock menu.
 
 ## Исходный код и лицензия
 
 Smooth Liquid — независимая модификация [Smooth 0.5.0](https://github.com/fursonek/smooth/tree/42bcc18a8b64c7e0c5b82c5d0191aff53a04daea). Версия RustyFiles для Liquid собирается из закрепленной ревизии с [изменениями оформления](tools/rustyfiles). В ролике и иллюстрациях используются демонстрационные данные.
 
-[Сборка и тестирование](BUILDING.md) · [Исходники 0.5.19](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.19/Smooth-Liquid-0.5.19-source.zip) · [GPL-3.0-only](LICENSE) · [Сторонние компоненты](THIRD-PARTY-NOTICES.txt)
+[Сборка и тестирование](BUILDING.md) · [Исходники 0.5.20](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.20/Smooth-Liquid-0.5.20-source.zip) · [GPL-3.0-only](LICENSE) · [Сторонние компоненты](THIRD-PARTY-NOTICES.txt)

@@ -2,6 +2,7 @@
 //! The Home modules are independent of the existing taskbar and Start index.
 //! No periodic timer while closed. Only an opted-in folder watcher may remain.
 use super::{Link, Msg};
+use crate::diagnostics::Event as Log;
 use crate::files::Place;
 use smooth_core::config::ActivityModules;
 use smooth_platform::{
@@ -116,9 +117,15 @@ fn run(link: Link, rx: Receiver<(u64, Demand)>) {
         }
         if d.background != previous.background {
             background = Background::enter(d.background);
+            if d.background && background.is_none() {
+                Log::BackgroundError.record();
+            }
         }
         if d.watch != previous.watch {
             watch = if d.watch { Place::Downloads.path().ok().and_then(|path| Downloads::start(&path)) } else { None };
+            if d.watch && watch.is_none() {
+                Log::DownloadsError.record();
+            }
         }
         if d.steam != previous.steam {
             steam = if d.steam { steam_activity::Client::locate() } else { None };
@@ -152,6 +159,13 @@ fn run(link: Link, rx: Receiver<(u64, Demand)>) {
                 // Pick up added/removed volumes without polling drive labels for each sample.
                 monitor = rtop::Collector::open(d.detail);
             }
+        }
+        // Observe availability transitions only. Never log disk samples, game or file names.
+        if result.disk_error && !last.as_ref().is_some_and(|s| s.disk_error) {
+            Log::DiskError.record();
+        }
+        if result.steam_checked && result.steam.is_none() && last.as_ref().is_none_or(|s| !s.steam_checked || s.steam.is_some()) {
+            Log::SteamMissing.record();
         }
         if last.as_ref() != Some(&result) {
             last = Some(result.clone());

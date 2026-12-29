@@ -237,7 +237,14 @@ mod tests {
                     walk(&f.path(), out);
                 } else if f.path().extension().is_some_and(|e| e == "rs") {
                     let s = std::fs::read_to_string(f.path()).unwrap();
-                    out.extend(s.split("tr(\"").skip(1).filter_map(|t| Some(t[..t.find("\")")?].to_string())));
+                    // Only calls to tr, not a suffix of push_str or another identifier.
+                    out.extend(s.match_indices("tr(\"").filter_map(|(i, prefix)| {
+                        if s[..i].chars().next_back().is_some_and(|c| c == '_' || c.is_alphanumeric()) {
+                            return None;
+                        }
+                        let t = &s[i + prefix.len()..];
+                        Some(t[..t.find("\")")?].to_string())
+                    }));
                 }
             }
         }

@@ -13,6 +13,31 @@ use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+/// Runs on a newly created thread. Balance COM even on cancel and errors.
+pub fn save_logs(suggested: &str) -> Result<Option<std::path::PathBuf>> {
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let result = (|| {
+            let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
+            dialog.SetTitle(&HSTRING::from(tr("Save logs")))?;
+            dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("ZIP"), pszSpec: w!("*.zip") }])?;
+            dialog.SetDefaultExtension(w!("zip"))?;
+            dialog.SetFileName(&HSTRING::from(suggested))?;
+            dialog.SetOptions(FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_STRICTFILETYPES | FOS_NOCHANGEDIR | FOS_NOTESTFILECREATE | FOS_DONTADDTORECENT)?;
+            if let Err(e) = dialog.Show(None) {
+                if e.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
+                    return Ok(None);
+                }
+                return Err(e);
+            }
+            let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            Ok(Some(std::path::PathBuf::from(smooth_platform::util::take(path))))
+        })();
+        CoUninitialize();
+        result
+    }
+}
+
 /// Blocks, so call it on its own thread.
 pub fn file() -> Option<String> {
     unsafe {

@@ -4,6 +4,7 @@ mod acts;
 mod app;
 mod browser;
 mod clips;
+mod diagnostics;
 mod drop;
 mod files;
 mod folder_default;
@@ -170,19 +171,27 @@ fn run(trial: bool, login: bool) {
     }
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {
+        diagnostics::Event::Panic.record();
+        diagnostics::request_flush();
         let text = format!("{} {}\n{p}\n{}\n", smooth_core::APP, env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
         let _ = std::fs::write(util::data_dir().join("crash.txt"), text);
         before(p);
     }));
     match std::panic::catch_unwind(|| app::start(how)) {
-        Ok(Ok(())) => {}
+        Ok(Ok(())) => {
+            diagnostics::Event::Exit.record();
+            diagnostics::finish();
+        }
         Ok(Err(e)) => {
+            diagnostics::Event::Error.with(e.code().0 as u32);
             taskbar::give_back(PATIENCE);
+            diagnostics::finish();
             install::failed(&e);
             std::process::exit(1);
         }
         Err(_) => {
             taskbar::give_back(PATIENCE);
+            diagnostics::finish();
             std::process::exit(guard::PANIC as i32);
         }
     }
