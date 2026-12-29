@@ -37,7 +37,7 @@ pub enum Place {
 }
 
 impl Place {
-    fn path(&self) -> Outcome<PathBuf> {
+    pub(crate) fn path(&self) -> Outcome<PathBuf> {
         let id = match self {
             Self::Folder(path) => return Ok(path.clone()),
             Self::Drives => return Ok(PathBuf::new()),
@@ -62,6 +62,7 @@ impl Place {
 #[derive(Clone)]
 pub enum Action {
     Launch,
+    Downloads,
     Visit(Place),
     History(bool),
     Inspect(PathBuf),
@@ -221,6 +222,9 @@ impl App {
     }
 
     pub fn file_action(&mut self, action: Action) {
+        if matches!(action, Action::Downloads) {
+            return self.launch_window(Manager::Folder(Place::Downloads), true);
+        }
         if matches!(action, Action::Launch) {
             return self.open_files(None);
         }
@@ -230,7 +234,7 @@ impl App {
         let d = &mut self.st.files;
         let switching_usage = matches!(action, Action::Usage);
         match action {
-            Action::Launch => return,
+            Action::Launch | Action::Downloads => return,
             Action::Window | Action::Select(_) => {
                 let cmd = match &action {
                     Action::Select(p) => Manager::Select(p.clone()),

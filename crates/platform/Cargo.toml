@@ -7,8 +7,14 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+# Keep the separate fallback file manager independent of the Home modules.
+activity = ["dep:steamlocate", "dep:notify", "windows/Win32_System_Performance"]
+
 [dependencies]
 smooth-core.workspace = true
 windows.workspace = true
+steamlocate = { version = "=2.1.1", optional = true }
+notify = { version = "=8.2.0", default-features = false, optional = true }
 windows-core.workspace = true
 windows-collections.workspace = true

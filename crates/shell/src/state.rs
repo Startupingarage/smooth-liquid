@@ -392,6 +392,7 @@ pub struct State {
     pub in_use: os::privacy::InUse,
 
     pub stats: os::stats::Stats,
+    pub activity: crate::jobs::activity::Status,
     pub cpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
@@ -426,7 +427,6 @@ pub struct State {
     // The interface itself.
     pub tab: Tab,
     pub day: Date,
-    pub month: bool,
     pub calendar_month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
@@ -490,6 +490,7 @@ impl State {
             plans: vec![],
             in_use: Default::default(),
             stats: Default::default(),
+            activity: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),
             top: vec![],
@@ -518,7 +519,6 @@ impl State {
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
-            month: false,
             calendar_month: true,
             drafts: Default::default(),
             field: None,

@@ -2,7 +2,7 @@
 
 Плавающая панель задач для **Windows 11 x64** и **Windows 10 22H2 x64**. На панели есть меню «Пуск», управление музыкой, календарь и показатели системы. Зеленая папка открывает встроенный файловый менеджер RustyFiles.
 
-**[Скачать Smooth Liquid 0.5.17 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.17/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.17) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.17/SHA256SUMS.txt)
+**[Скачать Smooth Liquid 0.5.18 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.18/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.18) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.18/SHA256SUMS.txt)
 
 Для установки нужен только **Smooth-Liquid-Setup.exe** (60 МБ). Все модули уже внутри. Права администратора и учетная запись GitHub не требуются.
 
@@ -19,7 +19,7 @@
 
 ## Установка и первый запуск
 
-1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.17/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
+1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.18/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
 2. Запустите EXE. В режиме **Попробовать без установки** панель задач Windows и ее сочетания клавиш остаются на месте.
 3. Для постоянной работы выберите **Установить и запустить**. Если уже пробуете программу, сначала закройте пробную версию и снова откройте EXE. Ярлык **Smooth Liquid** появится в меню «Пуск».
 
@@ -27,7 +27,7 @@
 
 При чистой установке включены проверка и автоматическая установка обновлений с GitHub. Оба переключателя находятся в разделе **Настройки → Обновления**.
 
-**Уже пользуетесь Liquid?** Откройте **Настройки → Обновления → Проверить сейчас** или запустите новый установщик поверх текущей версии. Настройки сохранятся. Если RustyFiles открыт, дождитесь окончания операций с файлами, закройте старое окно и один раз запустите менеджер через зеленую папку. Дальше оформление меняется без перезапуска.
+**Уже пользуетесь Liquid?** Откройте **Настройки → Обновления → Проверить сейчас** или запустите новый установщик поверх текущей версии. При первом запуске после обновления проверьте два параметра открытия папок в разделе **Модули**. Если RustyFiles открыт, дождитесь окончания операций с файлами, закройте старое окно и один раз запустите менеджер через зеленую папку. Дальше оформление меняется без перезапуска.
 
 <details>
 <summary>Как проверить установщик без цифровой подписи</summary>
@@ -38,11 +38,33 @@
 Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
 ```
 
-Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.17/SHA256SUMS.txt).
+Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.18/SHA256SUMS.txt).
 
 </details>
 
-## Что нового в 0.5.17
+## Что нового в 0.5.18
+
+**Папки с рабочего стола и Win+E открываются в RustyFiles.** В новой установке оба параметра включены. Если вы обновились с 0.5.17 или более ранней версии и у вас был выбран RustyFiles, Liquid один раз включит оба параметра, даже если вы их выключали. Дальше каждый переключатель сохраняет ваш выбор. Если выбран rexplorer, параметры останутся прежними.
+
+Чтобы вернуть Проводник Windows для обычных папок, выключите **Настройки → Модули → По умолчанию для локальных папок**. Сочетанием клавиш управляет отдельный переключатель **Открывать по Win+E**. В пробном режиме Liquid оставляет папки и сочетания клавиш за Windows. Если выбран другой обработчик обычных папок в профиле Windows, Liquid его сохранит.
+
+**Модули главной панели.** Нажмите на капсулу с приветствием. Под списками видны только включенные карточки. Календарь с вашими событиями открывается по щелчку на часы.
+
+- Карточка **Активность дисков** показывает скорость чтения и записи, задержку и очередь самого загруженного диска. Нажмите на карточку, чтобы посмотреть другие диски. Счетчики работают, пока открыта главная панель или сведения о дисках.
+- **Steam** включен по умолчанию. Показывает число локальных библиотек и приложений, этап обновления и свободное место. Если загрузки перенаправлены на другой диск, стрелка указывает, где они хранятся. Нажмите, чтобы открыть загрузки Steam.
+- Карточка **Загрузки** показывает последнее изменение в папке «Загрузки». Пока модуль включен, Liquid получает события от Windows и хранит в памяти только последнее изменение. Нажмите, чтобы открыть папку.
+- **Фоновые задачи** снижают приоритет сканирования приложений, недавних файлов и других фоновых операций самого Liquid. Настройки Steam и игр остаются прежними.
+
+Из этих четырех модулей при первом запуске активен только **Steam**. Включить остальные можно в разделе **Настройки → Модули**. Правый щелчок по любой карточке открывает этот же раздел. Для Steam используются локальные файлы клиента. Вход в аккаунт через Liquid не требуется.
+
+<p align="center">
+  <a href="docs/activity.png"><img src="docs/activity.png" width="48%" alt="Главная панель с четырьмя включенными модулями. У Steam показан фактический диск загрузки."></a>
+  <a href="docs/disk-activity.png"><img src="docs/disk-activity.png" width="46%" alt="Сведения о дисках. Сравнение скорости чтения и записи, задержки и очереди."></a>
+</p>
+
+На снимках показан пример с демонстрационными данными. Скорость операций процесса включает обращения к файлам, сети и устройствам. Этот показатель не измеряет физическую запись на SSD.
+
+## Раскладка и зоны окон
 
 **Язык ввода рядом с часами.** Индикатор показывает раскладку активного окна, например RU, EN или DE. Когда вы переключаете язык или переходите в другое приложение, часы остаются на месте.
 
@@ -69,7 +91,7 @@ Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
 
 <p>
   <a href="docs/presets.png"><img src="docs/presets.png" width="49%" alt="Оформление. Выбран пресет Liquid, рядом доступны Эконом, Матовый и Свой."></a>
-  <a href="docs/modules.png"><img src="docs/modules.png" width="49%" alt="Модули. Выбран RustyFiles с автоматическим выбором стекла, просмотром и архивами."></a>
+  <a href="docs/modules.png"><img src="docs/modules.png" width="49%" alt="Модули. Включено открытие папок и Win+E в RustyFiles. Из четырех карточек на главной панели включен только Steam."></a>
 </p>
 
 Откройте **Настройки → Оформление → Пресеты стекла**. К этому же разделу ведет кнопка **Оформление** в **Модули → Общее оформление**.
@@ -93,7 +115,7 @@ Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
 - Выберите файл и нажмите **Пробел**, чтобы открыть просмотр. Повторное нажатие закроет его.
 - В RustyFiles открывайте архивы **ZIP, RAR и 7z** как папки. В резервном rexplorer файлы RAR открываются через связанное приложение Windows.
 - Нажмите правой кнопкой на зеленую папку, чтобы перейти в **Модули**. Здесь можно переключиться на [rexplorer](modules/rexplorer/ORIGIN.md), настроить просмотр и архивы или открыть **Быструю панель**. При ошибке запуска RustyFiles программа пробует открыть резервный менеджер.
-- **Открывать по Win+E** вызывает выбранный менеджер с клавиатуры. **По умолчанию для локальных папок** меняет открытие обычных папок на время работы Liquid. Оба параметра включаются по желанию. Рабочим столом и специальными папками по-прежнему управляет Windows.
+- **Открывать по Win+E** вызывает выбранный менеджер с клавиатуры. **По умолчанию для локальных папок** меняет открытие обычных папок на время работы Liquid. Оба параметра можно отключить по отдельности. Специальные папки, сетевые пути и корни дисков остаются в Проводнике Windows.
 
 В быстрой панели и rexplorer работают [fd](https://github.com/sharkdp/fd) для поиска в подпапках и [dust](https://github.com/bootandy/dust) для оценки размеров папок. Быстрая панель показывает до 96 строк. Поиск и расчет размеров ограничены по времени. Все модули входят в установщик и обновляются вместе с Liquid.
 
@@ -174,9 +196,13 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ## English
 
-[Download Smooth Liquid 0.5.17 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.17/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.17/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
+[Download Smooth Liquid 0.5.18 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.18/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.18/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
 
-**0.5.17** shows the active window’s input language next to the clock. Drag a window by its title bar until the pointer touches the top edge away from the corners. Choose a tile and release when the target area is highlighted. Press Esc to cancel. Choose from six layouts per display under **Settings → Bar → Window zones**.
+**0.5.18** enables Win+E and local folder opening on new installs. Upgrading an existing RustyFiles profile turns both options on once, including previously disabled switches. You can turn either off in **Settings → Modules**. Profiles using rexplorer keep their settings. Trial mode leaves folder associations and keyboard shortcuts alone.
+
+Open the greeting pill to see your enabled modules. Only **Steam** starts enabled. It reads local libraries, update status and download space. You can also enable disk activity, the latest change in Downloads and lower priority for Liquid’s own background scans. Click the clock for your calendar. No module changes Steam settings or game priorities.
+
+**Input language and window zones.** The active window’s input language appears next to the clock. Drag a window by its title bar until the pointer touches the top edge away from the corners. Choose a tile and release when the target area is highlighted. Press Esc to cancel. Choose from six layouts per display under **Settings → Bar → Window zones**.
 
 If the Windows 11 Snap bar is enabled, hold **Shift** while dragging to use Liquid zones. To use the top edge, clear only the option to show Snap layouts when dragging a window to the top of the screen under **System → Multitasking → Snap windows**. Liquid leaves your Windows preferences unchanged.
 

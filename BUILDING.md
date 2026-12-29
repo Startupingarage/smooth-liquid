@@ -64,6 +64,30 @@ if ($LASTEXITCODE) { throw 'Clone failed' }
 
 Для отдельного тестового профиля задайте переменную `SMOOTH_LIQUID_HOME` в текущем процессе. Она меняет каталог данных, но не расположение программы или записей установки.
 
+## Модули главной панели
+
+Зависимости закреплены в `Cargo.lock`. Для карточки Steam используется [steamlocate](https://github.com/WilliamVenner/steamlocate-rs), для событий в папке «Загрузки» используется [notify](https://github.com/notify-rs/notify). Сборщик счетчиков дисков адаптирован из [rtop](https://github.com/freddiehaddad/rtop/blob/main/src/collect/disk.rs). Вызовы PDH и управление приоритетом текущего потока выполняются через [windows-rs](https://github.com/microsoft/windows-rs). Отдельные службы, драйверы и фоновые процессы для карточек не нужны.
+
+Значения по умолчанию в разделе `[modules.activity]` файла `config.toml`
+
+```toml
+[modules.activity]
+rtop = false
+steamlocate = true
+notify = false
+background_io = false
+```
+
+Команда `smooth.exe --render activity-all activity.png ru scale=1.5` создает снимок главной панели с демонстрационными данными. Для одного модуля Steam укажите `activity`, для панели без модулей укажите `activity-none`. Для отдельного календаря используется `month`.
+
+Снимки для README создаются из демонстрационного профиля. Запускайте команды из корня репозитория.
+
+```powershell
+.\dist\Smooth-Liquid-Setup.exe --render settings-modules docs\modules.png ru scale=1.5 wall=artwork\sea.png accent=#99dff7
+.\dist\Smooth-Liquid-Setup.exe --render activity-all docs\activity.png ru scale=1.5 wall=artwork\sea.png accent=#99dff7
+.\dist\Smooth-Liquid-Setup.exe --render activity-disks docs\disk-activity.png ru scale=1.5 wall=artwork\sea.png accent=#99dff7
+```
+
 ## Проверка
 
 ```powershell

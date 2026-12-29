@@ -1,5 +1,6 @@
 // Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
+mod activity;
 pub mod bar;
 pub mod clips;
 pub mod files;
@@ -46,6 +47,7 @@ pub mod topic {
     pub const PLAYERS: u32 = 1 << 24;
     pub const INPUT_LANGUAGE: u32 = 1 << 25;
     pub const ZONES: u32 = 1 << 26;
+    pub const ACTIVITY: u32 = 1 << 27;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -85,13 +87,14 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
-        What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
+        What::Widget(I::Disk) => STATS | ICONS | ACTIVITY,
+        What::Widget(I::Memory | I::Cpu | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
-        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+        What::Home => MEDIA | TIMER | NOTES | ICONS | ACTIVITY | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Calendar => CLOCK | AGENDA | VIEW | EDIT,
         What::Files => EDIT | VIEW,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
@@ -111,8 +114,7 @@ pub fn topics(w: &What) -> u32 {
     }
 }
 
-/// What a surface is, in two parts: the panel around the list, and the list in it. The month
-/// in Home is in neither: opening it only makes the panel taller, painted in place.
+/// Changes to module values keep the panel and list in place.
 pub struct Key {
     shell: String,
     content: String,
@@ -358,7 +360,16 @@ mod tests {
                     let middle = spots_at(&gfx, &local, ctx, &page, Some(325.));
                     let lower = spots_at(&gfx, &local, ctx, &page, Some(660.));
                     let end = spots_at(&gfx, &local, ctx, &page, Some(f32::MAX));
-                    let controls: Vec<_> = controls.iter().chain(&middle).chain(&lower).chain(&end).collect();
+                    let extras = spots_at(&gfx, &local, ctx, &page, Some(990.));
+                    let controls: Vec<_> = controls.iter().chain(&middle).chain(&lower).chain(&extras).chain(&end).collect();
+                    for label in [tr("Disk activity"), "Steam", tr("Downloads"), tr("Background tasks")] {
+                        let spot = collapsed.iter().find(|s| s.label == label).unwrap_or_else(|| panic!("missing {label}"));
+                        let Act::Set(set) = &spot.act else { panic!("no module switch for {label}") };
+                        let mut cfg = local.cfg.clone();
+                        set(&mut cfg);
+                        assert_eq!(cfg.modules.activity.count(), if label == "Steam" { 0 } else { 2 });
+                        assert_eq!(cfg.modules.folders, local.cfg.modules.folders);
+                    }
                     assert!(controls.iter().any(|s| matches!(s.act, Act::Open(What::Files))));
                     for label in
                         ["Space preview", "Browse archives as folders", "Search subfolders", "Folder sizes", "Window from preview", "Compact view", "Open with Win+E", "Default for local folders"]
@@ -682,12 +693,11 @@ mod tests {
     }
 
     fn calendar_week_month_and_plans_fit_independently_of_home(gfx: &Gfx, st: &mut State, ctx: Ctx) {
-        st.cfg.home.calendar = false;
         st.cfg.general.week_starts_monday = true;
         st.day = smooth_core::date::Date::new(2026, 3, 5);
         st.now = st.day.add(1).at(600);
         let calendar = What::Calendar;
-        assert!(st.calendar_month && !st.month);
+        assert!(st.calendar_month);
         st.calendar_month = false;
         let week = key(st, &calendar);
         assert_eq!(size(st, &gfx.shared, ctx, &calendar), (400.0, 228.0));
@@ -714,11 +724,26 @@ mod tests {
                 }
             }
         }
-        assert!(!st.month);
-        for enabled in [false, true] {
-            st.cfg.home.calendar = enabled;
-            assert_eq!(spots(gfx, st, ctx, &What::Home).iter().any(|s| matches!(s.act, Act::Field(Field::Agenda))), enabled);
+        for mask in 0..16 {
+            let flags = &mut st.cfg.modules.activity;
+            flags.rtop = mask & 1 != 0;
+            flags.steamlocate = mask & 2 != 0;
+            flags.notify = mask & 4 != 0;
+            flags.background_io = mask & 8 != 0;
+            for h in [360., 510., 1080.] {
+                let viewport = Ctx { h, ..ctx };
+                let home = spots(gfx, st, viewport, &What::Home);
+                assert!(!home.iter().any(|s| matches!(s.act, Act::Field(Field::Agenda) | Act::Month | Act::EventDelete(_))));
+                for (i, label) in [tr("Disk activity"), "Steam", tr("Downloads"), tr("Background tasks")].into_iter().enumerate() {
+                    let tile = home.iter().find(|s| s.label == label);
+                    assert_eq!(tile.is_some(), mask & (1 << i) != 0, "module {label}, mask {mask}");
+                    if let Some(t) = tile {
+                        assert!(t.r.y >= 0. && t.r.bottom() <= h && t.r.h >= 27.);
+                    }
+                }
+            }
         }
+        st.cfg.modules.activity = Default::default();
     }
 
     #[test]
@@ -729,7 +754,7 @@ mod tests {
         st.tab = Tab::Todo;
         let todo = key(&st, &What::Home);
         assert_eq!(change(&home, &todo), Change::Content);
-        st.month = true;
+        st.cfg.modules.activity.rtop = true;
         assert_eq!(change(&todo, &key(&st, &What::Home)), Change::InPlace);
         assert_eq!(change(&key(&st, &What::Settings(Page::General)), &key(&st, &What::Settings(Page::Look))), Change::Content);
         let clips = key(&st, &What::Clips);

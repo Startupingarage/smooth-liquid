@@ -3,6 +3,8 @@
 //!
 //! Slow or blocking calls run on worker threads and report back through a `Post` closure.
 //! Nothing here knows about the interface.
+#[cfg(feature = "activity")]
+pub mod activity;
 pub mod agents;
 pub mod apps;
 pub mod audio;
@@ -16,9 +18,13 @@ pub mod net;
 pub mod notify;
 pub mod power;
 pub mod privacy;
+#[cfg(feature = "activity")]
+pub mod rtop;
 pub mod scan;
 pub mod sqlite;
 pub mod stats;
+#[cfg(feature = "activity")]
+pub mod steam_activity;
 pub mod taskbar;
 pub mod tray;
 pub mod util;

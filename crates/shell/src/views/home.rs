@@ -1,5 +1,5 @@
 // Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
-//! The pill's main panel: music, timer, things kept, the day.
+//! The pill's main panel: music, timer, lists and enabled modules.
 use super::bar::{greeting, music_color};
 use crate::state::*;
 use crate::ui::*;
@@ -61,27 +61,35 @@ fn calendar_min_height(st: &State, full: bool) -> f32 {
     30.0 + 18.0 + weeks(st, full) as f32 * 24.0 + 4.0 + 32.0 + 4.0 + 34.0
 }
 
+struct Plan {
+    media: bool,
+    timer: bool,
+    grid: super::activity::Grid,
+    height: f32,
+}
+
+fn plan(st: &State, max: f32) -> Plan {
+    let count = st.cfg.modules.activity.count();
+    let tabs = tab(st).is_some();
+    let base = 2. * PAD + 62. + if tabs { 46. } else { 0. };
+    let min_list = if tabs { 122. } else { 0. };
+    let min_cards = if count == 0 { 0. } else { 10. + super::activity::Grid::fit(count, 68.).height() };
+    let room = max - base - min_list - min_cards;
+    let timer = st.cfg.home.timer && room >= 62.;
+    let media = st.cfg.home.media && st.track.is_some() && room >= 126. + if timer { 62. } else { 0. };
+    let top = base + if media { 126. } else { 0. } + if timer { 62. } else { 0. };
+    let grid = super::activity::Grid::fit(count, max - top - min_list - 10.);
+    let height = top + if count > 0 { grid.height() + 10. } else { 0. } + if tabs { LIST } else { 0. };
+    Plan { media, timer, grid, height: height.min(max) }
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let h = &st.cfg.home;
-    let mut y = PAD + 50.0 + 12.0;
-    if h.media && st.track.is_some() {
-        y += 116.0 + 10.0;
-    }
-    if h.timer {
-        y += 52.0 + 10.0;
-    }
-    if tab(st).is_some() {
-        y += 36.0 + 10.0 + LIST + 10.0;
-    }
-    if h.calendar {
-        y += calendar_height(st, st.month) + PAD;
-    }
-    (W, y.min(ctx.h - 24.0))
+    (W.min((ctx.w - 24.).max(1.)), plan(st, (ctx.h - 24.).max(1.)).height)
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let h = &st.cfg.home;
+    let plan = plan(st, (ui.ctx.h - 24.).max(1.));
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
@@ -101,13 +109,18 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
-    if h.media && st.track.is_some() {
+    if plan.media {
         media(ui, a.cut_top(116.0));
         a.cut_top(10.0);
     }
-    if h.timer {
+    if plan.timer {
         timer(ui, a.cut_top(52.0));
         a.cut_top(10.0);
+    }
+    if plan.grid.height() > 0. {
+        let area = a.cut_bottom(plan.grid.height());
+        super::activity::draw(ui, area, &plan.grid);
+        a.cut_bottom(10.);
     }
     if let Some(on) = tab(st) {
         let items: Vec<_> = tabs(st)
@@ -123,8 +136,7 @@ pub fn draw(ui: &mut Ui) {
             .collect();
         ui.segments(a.cut_top(36.0), &items);
         a.cut_top(10.0);
-        let mut list = a.cut_top(LIST);
-        a.cut_top(10.0);
+        let mut list = a;
         if on == Tab::Todo {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
@@ -144,13 +156,6 @@ pub fn draw(ui: &mut Ui) {
         } else {
             let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
-        }
-    }
-    if h.calendar {
-        if a.h >= calendar_min_height(st, st.month) {
-            calendar(ui, a, st.month);
-        } else if a.h >= 32.0 {
-            ui.button(a.cut_top(36.0), None, tr("Calendar"), Kind::Normal, Act::Open(What::Calendar));
         }
     }
 }

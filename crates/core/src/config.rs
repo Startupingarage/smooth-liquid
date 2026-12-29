@@ -302,7 +302,6 @@ pub struct Home {
     pub stash: bool,
     pub todo: bool,
     pub notifications: bool,
-    pub calendar: bool,
     pub focus_minutes: i64,
 }
 
@@ -408,7 +407,31 @@ impl Default for Look {
 /// The file browser itself is always available, including with all helpers off.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct ActivityModules {
+    pub rtop: bool,
+    pub steamlocate: bool,
+    pub notify: bool,
+    pub background_io: bool,
+}
+
+impl Default for ActivityModules {
+    fn default() -> Self {
+        Self { rtop: false, steamlocate: true, notify: false, background_io: false }
+    }
+}
+
+impl ActivityModules {
+    pub fn count(&self) -> usize {
+        [self.rtop, self.steamlocate, self.notify, self.background_io].into_iter().filter(|v| *v).count()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Modules {
+    pub activity: ActivityModules,
+    // Always true in newly saved profiles, even after an explicit opt-out.
+    pub folder_defaults_applied: bool,
     pub wide: bool,
     pub fd: bool,
     pub dust: bool,
@@ -438,6 +461,8 @@ impl Modules {
 impl Default for Modules {
     fn default() -> Self {
         Self {
+            activity: ActivityModules::default(),
+            folder_defaults_applied: true,
             wide: true,
             fd: true,
             dust: true,
@@ -486,7 +511,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, focus_minutes: 25 }
     }
 }
 impl Default for WeatherCfg {
@@ -565,8 +590,23 @@ impl Config {
         if t.get("look").is_some_and(|l| l.get("glass_preset").is_none()) && Some(c.glass_mix()) == GlassPreset::Liquid.mix() {
             c.look.glass_preset = GlassPreset::Liquid;
         }
+        // A valid older RustyFiles selection qualifies for a one-time migration.
+        // Leave unparseable sections, other managers and trials alone.
+        c.modules.folder_defaults_applied = !t
+            .get("modules")
+            .and_then(toml::Value::as_table)
+            .is_some_and(|m| m.get("rustyfiles").and_then(toml::Value::as_bool) == Some(true) && matches!(m.get("folder_defaults_applied"), None | Some(toml::Value::Boolean(false))));
         c.repair();
         c
+    }
+    pub fn apply_folder_defaults(&mut self) -> bool {
+        if self.modules.folder_defaults_applied || !self.modules.rustyfiles {
+            return false;
+        }
+        self.modules.folder_defaults_applied = true;
+        self.modules.win_e = true;
+        self.modules.folders = true;
+        true
     }
     pub fn repair(&mut self) {
         self.general.auto_install_updates &= self.general.updates;
@@ -598,6 +638,8 @@ impl Config {
         // Apply only to a new profile. Serde defaults stay conservative for upgrades.
         c.general.updates = true;
         c.general.auto_install_updates = true;
+        c.modules.win_e = true;
+        c.modules.folders = true;
         c.look.glass_preset = GlassPreset::Liquid;
         c.look.accent = "#4ade80".into();
         c.bar.hide_in_apps = true;
@@ -623,6 +665,33 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn activity_defaults_and_folder_upgrade_are_independent() {
+        let fresh = Config::first_run();
+        assert!(fresh.modules.win_e && fresh.modules.folders);
+        assert!(fresh.modules.activity.steamlocate);
+        assert_eq!(fresh.modules.activity.count(), 1);
+        let mut old = Config::parse("[modules]\nrustyfiles = true\nwin_e = false\nfolders = false\n[home]\ncalendar = true\ntimer = false");
+        // Preview mode may save other settings before the first normal start.
+        let mut after_trial = Config::parse(&toml::to_string_pretty(&old).unwrap());
+        assert!(after_trial.apply_folder_defaults());
+        assert!(after_trial.modules.win_e && after_trial.modules.folders);
+        assert!(old.apply_folder_defaults());
+        assert!(old.modules.win_e && old.modules.folders && !old.home.timer);
+        assert_eq!(old.modules.activity, fresh.modules.activity);
+        old.modules.folders = false;
+        old.modules.win_e = false;
+        old.modules.activity = ActivityModules { rtop: true, steamlocate: false, notify: true, background_io: true };
+        let mut after = Config::parse(&toml::to_string_pretty(&old).unwrap());
+        assert!(!after.apply_folder_defaults());
+        assert!(!after.modules.win_e && !after.modules.folders);
+        assert_eq!(after.modules.activity, old.modules.activity);
+        let mut other = Config::parse("[modules]\nrustyfiles = false\nwin_e = true\nfolders = false");
+        assert!(!other.apply_folder_defaults());
+        assert!(other.modules.win_e && !other.modules.folders);
+        let mut broken = Config::parse("[modules]\nrustyfiles = 42");
+        assert!(!broken.apply_folder_defaults());
+    }
     #[test]
     fn snap_preferences_follow_the_display_and_preserve_existing_profiles() {
         let mut c = Config::parse("[bar]\nedge = 'top'\nlabels = true\n");
@@ -789,10 +858,10 @@ mod tests {
         assert_eq!(Config::default().bar.edge, Edge::Bottom);
     }
     #[test]
-    fn public_profile_keeps_folder_associations_optional_and_apps_centred() {
+    fn public_profile_enables_rustyfiles_and_keeps_apps_centred() {
         let fresh = Config::first_run();
         assert!(fresh.bar.files_button && fresh.bar.hide_in_apps && fresh.bar.hide_in_browser);
-        assert!(!fresh.modules.win_e && !fresh.modules.folders && !fresh.feeds.clipboard);
+        assert!(fresh.modules.win_e && fresh.modules.folders && !fresh.feeds.clipboard);
         let c = Config::default();
         use Island::*;
         assert_eq!(c.bar.order, [Pill, Memory, Cpu, Tray, Ai, Status, Apps]);

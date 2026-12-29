@@ -16,7 +16,7 @@ rexplorer-core = { path = "../rexplorer-core" }
 smooth-core.workspace = true
 smooth-motion.workspace = true
 smooth-compose.workspace = true
-smooth-platform.workspace = true
+smooth-platform = { workspace = true, features = ["activity"] }
 serde_json.workspace = true
 toml.workspace = true
 miniz_oxide = "=0.8.9"

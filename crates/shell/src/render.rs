@@ -126,8 +126,46 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Widget(Island::Memory)
         }
         "month" => {
-            st.month = true;
+            st.calendar_month = true;
+            What::Calendar
+        }
+        "activity-disks" => {
+            use smooth_platform::rtop::{Sample, Volume};
+            st.cfg.modules.activity.rtop = true;
+            st.activity.disks = Some(Sample {
+                volumes: vec![
+                    Volume { letter: 'C', read: 8 << 20, write: 2 << 20, latency_us: Some(350), queue_hundredths: Some(3) },
+                    Volume { letter: 'D', read: 28 << 20, write: 56 << 20, latency_us: Some(410), queue_hundredths: Some(12) },
+                ],
+                top_io: Some(("steam.exe".into(), 84 << 20)),
+            });
+            What::Widget(Island::Disk)
+        }
+        "activity" | "activity-all" | "activity-none" | "activity-download" => {
             st.tab = Tab::Todo;
+            if smooth_core::i18n::russian() {
+                st.cfg.general.name = "Ада".into();
+                for (todo, title) in st.todos.iter_mut().zip(["Собрать прототип", "Обсудить макеты", "Сохранить отчет"]) {
+                    todo.text = title.into();
+                }
+            }
+            st.track = None;
+            let all = name == "activity-all";
+            st.cfg.modules.activity = smooth_core::config::ActivityModules { rtop: all, steamlocate: name != "activity-none", notify: all, background_io: all };
+            use smooth_platform::{
+                activity::Download,
+                rtop::{Sample, Volume},
+                steam_activity::{Stage, Storage, Summary},
+            };
+            st.activity.disks = Some(Sample { volumes: vec![Volume { letter: 'D', read: 28 << 20, write: 56 << 20, latency_us: Some(410), queue_hundredths: Some(12) }], top_io: None });
+            st.activity.steam = Some(Summary {
+                libraries: 2,
+                apps: 18,
+                storage: Some(Storage { library: 'C', target: 'D', free: 120 << 30, total: 1862 << 30 }),
+                update: (name == "activity-download").then(|| ("Space Adventure".into(), Stage::Prepare)),
+            });
+            st.activity.downloads = Download::Changed("Landscape.png".into());
+            st.activity.background = Some(true);
             What::Home
         }
         "notes" => {
@@ -566,12 +604,15 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.set_glass_preset(smooth_core::config::GlassPreset::Liquid);
+    cfg.modules.win_e = true;
+    cfg.modules.folders = true;
     cfg.general.name = "Ada".into();
     cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, polish: false, accent: None });
+    st.activity.steam = Some(smooth_platform::steam_activity::Summary { libraries: 2, apps: 18, storage: None, update: None });
     st.displays = vec![crate::snap::Display { id: 1, key: "wide".into(), width: 1920, height: 1080 }, crate::snap::Display { id: 2, key: "tall".into(), width: 1200, height: 1920 }];
     st.input_language.set(if smooth_core::i18n::russian() {
         0x0419

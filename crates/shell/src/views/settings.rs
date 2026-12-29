@@ -225,18 +225,29 @@ fn modules(l: &mut List) {
             l.ui.text(cfg.modules.manager(), line, 16., 600, c.text);
         }
     }
+    if !cfg.modules.collapsed {
+        l.toggle(tr("Open with Win+E"), tr("While Liquid runs, Win+E opens the selected manager"), cfg.modules.win_e, |c| c.modules.win_e ^= true);
+        l.toggle(tr("Default for local folders"), tr("Open local folders in the selected manager while Liquid is running. Special folders stay in Windows."), cfg.modules.folders, |c| {
+            c.modules.folders ^= true
+        });
+    }
+    l.section(tr("Home modules"));
+    let flags = &cfg.modules.activity;
+    module_option(l, g::DISK, tr("Disk activity"), tr("rtop · Read, write, latency and queue while visible"), flags.rtop, |c| c.modules.activity.rtop ^= true);
+    module_option(l, g::PLAY, "Steam", tr("steamlocate · Libraries, updates and space for downloads"), flags.steamlocate, |c| c.modules.activity.steamlocate ^= true);
+    module_option(l, g::DOWNLOAD, tr("Downloads"), tr("notify · Show the last change in Downloads without keeping a history"), flags.notify, |c| c.modules.activity.notify ^= true);
+    module_option(l, g::LEAF, tr("Background tasks"), tr("windows-rs · Lower the priority of Liquid scans only"), flags.background_io, |c| c.modules.activity.background_io ^= true);
     if cfg.modules.collapsed {
         return;
     }
+    l.section(tr("File manager settings"));
     l.pick(
         tr("File manager"),
-        "",
+        tr("If RustyFiles cannot start, Liquid tries rexplorer"),
         picks!(cfg.modules.rustyfiles, modules.rustyfiles;
         "RustyFiles" => true, "rexplorer" => false),
     );
     l.toggle(tr("Files next to Start"), "", cfg.bar.files_button, |c| c.bar.files_button ^= true);
-    l.toggle(tr("Open with Win+E"), tr("While Liquid runs, Win+E opens the selected manager"), cfg.modules.win_e, |c| c.modules.win_e ^= true);
-
     l.section(tr("Shared appearance"));
     l.button(tr("Glass"), tr("Theme, accent, tint and font follow Liquid"), tr("Appearance"), Act::Open(What::Settings(Page::Look)));
     tint(l);
@@ -262,33 +273,10 @@ fn modules(l: &mut List) {
         (g::SEARCH, tr("Search subfolders"), tr("fd searches by name as you type"), cfg.modules.fd, (|c: &mut Config| c.modules.fd ^= true) as fn(&mut Config)),
         (g::DISK, tr("Folder sizes"), tr("dust scans the current folder on request"), cfg.modules.dust, |c| c.modules.dust ^= true),
     ] {
-        let w = (l.a.w - 136.).max(40.);
-        let lines = l.ui.p.shared().measure(sub, 12., 400, Some(w)).1;
-        let r = l.a.cut_top((lines + 47.).max(66.)).inset(0., 3.);
-        if l.dry {
-            continue;
-        }
-        l.ui.p.fill(r, ROW_RADIUS, c.card);
-        let mut q = r.inset(ROW_PAD, 0.);
-        let plate = q.cut_left(34.).center(34., 34.);
-        let ink = if on { c.accent } else { c.dim };
-        l.ui.p.fill(plate, 11., ink.alpha(0.13));
-        l.ui.p.icon(glyph, plate, 16., ink);
-        q.cut_left(12.);
-        q.cut_right(58.);
-        q.cut_top(10.);
-        l.ui.text(name, q.cut_top(20.), 13.5, 600, c.text);
-        l.ui.para(sub, q, 12., c.dim);
-        l.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, name, Act::Set(Rc::new(set)));
-        if let Some(s) = l.ui.out.spots.last_mut() {
-            s.detail = sub.into();
-        }
+        module_option(l, glyph, name, sub, on, set);
     }
 
     l.section(tr("Folder contents"));
-    l.toggle(tr("Default for local folders"), tr("Open local folders in the selected manager while Liquid is running. Special folders stay in Windows."), cfg.modules.folders, |c| {
-        c.modules.folders ^= true
-    });
     l.toggle(tr("Show hidden files"), tr("Protected system files stay hidden"), cfg.modules.show_hidden, |c| c.modules.show_hidden ^= true);
     l.section(tr("Quick file panel"));
     l.button(tr("Quick preview"), tr("A small panel for one folder"), tr("Show panel"), Act::Open(What::Files));
@@ -300,6 +288,32 @@ fn modules(l: &mut List) {
     );
     l.toggle(tr("Newest first"), tr("Downloads always shows recent files first"), cfg.modules.newest, |c| c.modules.newest ^= true);
     l.toggle(tr("Window from preview"), tr("Turn off to use Windows Explorer from the quick panel"), cfg.modules.rexplorer, |c| c.modules.rexplorer ^= true);
+}
+
+fn module_option(l: &mut List, glyph: char, name: &str, sub: &str, on: bool, set: fn(&mut Config)) {
+    let c = l.ui.c;
+
+    let w = (l.a.w - 136.).max(40.);
+    let lines = l.ui.p.shared().measure(sub, 12., 400, Some(w)).1;
+    let r = l.a.cut_top((lines + 47.).max(66.)).inset(0., 3.);
+    if l.dry {
+        return;
+    }
+    l.ui.p.fill(r, ROW_RADIUS, c.card);
+    let mut q = r.inset(ROW_PAD, 0.);
+    let plate = q.cut_left(34.).center(34., 34.);
+    let ink = if on { c.accent } else { c.dim };
+    l.ui.p.fill(plate, 11., ink.alpha(0.13));
+    l.ui.p.icon(glyph, plate, 16., ink);
+    q.cut_left(12.);
+    q.cut_right(58.);
+    q.cut_top(10.);
+    l.ui.text(name, q.cut_top(20.), 13.5, 600, c.text);
+    l.ui.para(sub, q, 12., c.dim);
+    l.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, name, Act::Set(Rc::new(set)));
+    if let Some(s) = l.ui.out.spots.last_mut() {
+        s.detail = sub.into();
+    }
 }
 
 fn zones(l: &mut List) {
@@ -550,7 +564,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
-            l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
+            l.button(tr("Home modules"), tr("Choose what appears below your lists"), tr("Modules"), Act::Open(What::Settings(Page::Modules)));
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }

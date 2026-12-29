@@ -132,6 +132,7 @@ pub struct Services {
     pub notes: Sender<notify::Cmd>,
     pub light: Sender<power::Cmd>,
     pub stats: Sender<Option<bool>>,
+    activity: jobs::activity::Worker,
     pub clips: Sender<()>,
     pub loader: Loader,
     pub wallpaper: jobs::wallpaper::Worker,
@@ -248,6 +249,7 @@ impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
         let mut cfg = Config::load(&file("config.toml"));
+        let migrated_folders = !run.trial && !run.hands_off && cfg.apply_folder_defaults();
         if run.hands_off {
             cfg.look.request_borderless = false;
         }
@@ -275,6 +277,7 @@ impl App {
             notes: notify::start(link.post(Msg::Notes), needs_notifications(&st.cfg)),
             light: power::brightness(link.post(Msg::Screens)),
             stats: jobs::stats(&link),
+            activity: Default::default(),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
             wallpaper: jobs::wallpaper::Worker::new(&link),
@@ -343,6 +346,10 @@ impl App {
             pins_were: vec![],
             quit: false,
         };
+        if migrated_folders {
+            a.unsaved.config = true;
+            a.after(Tick::Save, 400);
+        }
         a.tidy();
         a.look();
         a.windows();
@@ -532,6 +539,7 @@ impl App {
         }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        self.to.activity.update(&self.link, &self.st.cfg.modules.activity, home, widget == Some(Island::Disk), &mut self.st.activity);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -1086,6 +1094,12 @@ impl App {
                     self.after(Tick::Cover, 300);
                 }
             }
+            Msg::Activity(generation, update) => {
+                if self.to.activity.current(generation) && st.activity != update {
+                    st.activity = update;
+                    self.dirty |= topic::ACTIVITY;
+                }
+            }
             Msg::Stats(s, top) => {
                 st.cpu.push_back(s.cpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
@@ -1498,7 +1512,7 @@ impl App {
     pub fn refresh_apps(&mut self) {
         if self.apps_at.is_none_or(|t| t.elapsed().as_secs() > 600) {
             self.apps_at = Some(Instant::now());
-            jobs::apps(&self.link);
+            jobs::apps(&self.link, self.st.cfg.modules.activity.background_io);
         }
     }
     /// Look at the apps again in `ms`, and twice more: Windows takes some seconds to put a new shortcut into its own
@@ -1869,7 +1883,7 @@ impl App {
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
                 if self.st.cfg.search.recent {
-                    jobs::recent(&self.link);
+                    jobs::recent(&self.link, self.st.cfg.modules.activity.background_io);
                 }
             }
             What::Files => self.file_action(crate::files::Action::Visit(self.st.files.place.clone())),
@@ -1897,7 +1911,7 @@ impl App {
                 }
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
-            What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
+            What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link, self.st.cfg.modules.activity.background_io),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
@@ -2424,7 +2438,10 @@ impl App {
         if was.modules.folders != now.modules.folders {
             self.folder_setting();
         }
-        if was.modules != now.modules || was.look != now.look {
+        if (was.modules.rustyfiles, was.modules.directlook, was.modules.browse_archives, was.modules.file_glass, was.modules.show_hidden)
+            != (now.modules.rustyfiles, now.modules.directlook, now.modules.browse_archives, now.modules.file_glass, now.modules.show_hidden)
+            || was.look != now.look
+        {
             self.later(Tick::FileTheme, 200);
         }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {

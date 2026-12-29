@@ -231,11 +231,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Act::Month => {
-                if self.panel() == Some(&What::Calendar) {
-                    self.st.calendar_month ^= true;
-                } else {
-                    self.st.month ^= true;
-                }
+                self.st.calendar_month ^= true;
                 self.dirty |= topic::VIEW;
             }
             Act::EventDelete(i) => {

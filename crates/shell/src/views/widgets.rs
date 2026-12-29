@@ -30,7 +30,12 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
-            Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
+            Island::Disk => {
+                let detailed = st.cfg.modules.activity.rtop;
+                let rows = st.stats.disks.len().max(1) as f32;
+                let (width, step, extra) = if detailed { (410., 102., 40.) } else { (330., 72., 0.) };
+                (f32::min(width, ctx.w - 24.), (PAD * 2. + 34. + rows * step + 40. + extra).min(max))
+            }
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
@@ -118,19 +123,63 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Disk => {
             title(ui, &mut a, tr("Disks"), "");
             a.cut_top(4.0);
+            let detailed = st.cfg.modules.activity.rtop;
+            let info = st.activity.disks.as_ref();
+            let extra = if detailed && a.h >= 80. + st.stats.disks.len() as f32 * 68. { 40. } else { 0. };
+            let step = ((a.h - 40. - extra) / st.stats.disks.len().max(1) as f32).min(if detailed { 102. } else { 72. }).max(0.);
             for d in &st.stats.disks {
-                let r = a.cut_top(72.0).inset(0.0, 4.0);
+                let r = a.cut_top(step).inset(0.0, 3.0);
+                if r.h < 16. {
+                    continue;
+                }
                 ui.card(r);
-                let mut q = r.inset(14.0, 11.0);
+                let mut q = r.inset(14.0, 0.);
                 let name = if d.label.is_empty() { format!("{} {}:", tr("Disk"), d.letter) } else { format!("{} ({}:)", d.label, d.letter) };
+                let rate = info.and_then(|m| m.volumes.iter().find(|v| v.letter == d.letter));
+                if r.h > 48. {
+                    q.cut_top(8.);
+                }
                 let mut t = q.cut_top(20.0);
-                ui.right(&format!("{} {} · {} {}", percent(d.busy), tr("active"), bytes(d.free), tr("free")), t.cut_right(180.0), 12.0, 400, c.dim);
+                let capacity = format!("{} {} · {} {}", percent(d.busy), tr("active"), bytes(d.free), tr("free"));
+                ui.right(&capacity, t.cut_right(180.0_f32.min(t.w * 0.68)), 12.0, 400, c.dim);
                 ui.text(&name, t, 13.0, 600, c.text);
-                let b = rect(q.x, q.bottom() - 10.0, q.w, 7.0);
-                let v = 1.0 - d.free as f32 / d.total.max(1) as f32;
-                ui.p.fill(b, 3.5, c.track);
-                ui.p.fill(rect(b.x, b.y, (b.w * v).max(7.0), b.h), 3.5, load_color(&c, v));
-                ui.spot(r, &name, 16.0, Act::Url(format!("{}:\\", d.letter)));
+                let detail = if let Some(v) = rate {
+                    let rates = super::activity::rates(v);
+                    let metrics = super::activity::detail(v);
+                    if detailed && r.h >= 60. {
+                        ui.text(&rates, q.cut_top(18.), 11.5, 400, c.dim);
+                        if r.h >= 80. {
+                            ui.text(&metrics, q.cut_top(18.), 11.5, 400, c.dim);
+                        }
+                    }
+                    format!("{rates} · {metrics}")
+                } else if detailed && st.activity.disk_error {
+                    tr("Disk counters unavailable").into()
+                } else {
+                    String::new()
+                };
+                if r.h >= 39. {
+                    let b = rect(q.x, r.bottom() - 14., q.w, 6.);
+                    let v = 1.0 - d.free as f32 / d.total.max(1) as f32;
+                    ui.p.fill(b, 3., c.track);
+                    ui.p.fill(rect(b.x, b.y, (b.w * v).max(6.), b.h), 3., load_color(&c, v));
+                }
+                let s = ui.spot(r, &name, 16., Act::Url(format!("{}:\\", d.letter)));
+                if detailed && !detail.is_empty() {
+                    s.detail = detail.clone();
+                    if r.h < 80. {
+                        s.tip = Some(detail);
+                    }
+                }
+            }
+            if extra > 0. {
+                let mut row = a.cut_top(extra);
+                if let Some((name, n)) = info.and_then(|d| d.top_io.as_ref()) {
+                    ui.right(&speed(*n as f64), row.cut_right(110.), 12., 600, c.text);
+                    ui.text(&format!("{} · {name}", tr("Process I/O")), row, 12., 400, c.dim);
+                } else if st.activity.disk_error {
+                    ui.text(tr("Disk counters unavailable"), row, 12., 400, c.dim);
+                }
             }
             a.cut_top(6.0);
             ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));

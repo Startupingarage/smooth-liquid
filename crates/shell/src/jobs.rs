@@ -21,11 +21,13 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
+pub mod activity;
 pub mod desktop;
 pub mod wallpaper;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    Activity(u64, activity::Status),
     FilePanel(crate::files::Reply),
     FileWindowFailed,
     FileWindowFallback,
@@ -221,10 +223,11 @@ pub fn stats(link: &Link) -> Sender<Option<bool>> {
 }
 
 static APPS: AtomicU64 = AtomicU64::new(0);
-pub fn apps(link: &Link) {
+pub fn apps(link: &Link, quiet: bool) {
     let link = link.clone();
     let turn = APPS.fetch_add(1, SeqCst) + 1;
     thread("apps", move || {
+        let _priority = os::activity::Background::enter(quiet);
         // Quick to read, so the bar does not wait for the list of apps to have its pins.
         link.send(Msg::Pins(os::apps::taskbar_pins()));
         let mut v = os::apps::installed();
@@ -276,13 +279,19 @@ pub fn describe(link: &Link, exe: String) {
         link.send(Msg::Name(exe, name));
     });
 }
-pub fn recent(link: &Link) {
+pub fn recent(link: &Link, quiet: bool) {
     let link = link.clone();
-    thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
+    thread("recent", move || {
+        let _priority = os::activity::Background::enter(quiet);
+        link.send(Msg::Recent(os::apps::recent(6)));
+    });
 }
-pub fn wallpapers(link: &Link) {
+pub fn wallpapers(link: &Link, quiet: bool) {
     let link = link.clone();
-    thread("wallpapers", move || link.send(Msg::Wallpapers(os::wallpaper::choices(60))));
+    thread("wallpapers", move || {
+        let _priority = os::activity::Background::enter(quiet);
+        link.send(Msg::Wallpapers(os::wallpaper::choices(60)));
+    });
 }
 
 static QUERY: AtomicU64 = AtomicU64::new(0);
