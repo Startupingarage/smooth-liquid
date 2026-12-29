@@ -281,15 +281,12 @@ impl Glass {
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-        if liquid {
-            rim.SetEndPoint(Vector2 { X: 0.72, Y: 1.0 })?;
-            for (at, alpha) in [(0., 0.93), (0.23, 0.44), (0.48, 0.075), (0.75, 0.19), (1., 0.78)] {
-                rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(smooth_shapes::color::rgb(0xf4fbff).alpha(alpha)))?)?;
-            }
-        } else {
-            rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-            rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
-            rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
+        // The wallpaper renderer already lights the bevel. Matte surfaces
+        // only need a hint of separation near the top edge.
+        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+        let peak = if liquid { 0.035 } else { p.rim.a.min(0.22) * 0.48 };
+        for (at, weight) in [(0., 1.), (0.36, 0.26), (1., 0.08)] {
+            rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(p.rim.alpha(peak * weight)))?)?;
         }
         self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
 

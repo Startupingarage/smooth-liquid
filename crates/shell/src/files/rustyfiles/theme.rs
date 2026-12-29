@@ -2,7 +2,7 @@
 //! Only the private module profile follows Liquid. An unrelated installation
 //! of RustyFiles never receives a signal and keeps its themes and preferences.
 use super::{instance, Options, Outcome, BAD_PROFILE};
-use smooth_core::color::Palette;
+use smooth_core::color::{rgb, Palette};
 use smooth_core::store::write_atomic;
 use smooth_platform::util;
 use std::{fs, path::Path};
@@ -16,14 +16,17 @@ const HEADER: &str = "# Smooth Liquid SHA256 ";
 fn colors(p: Palette, opaque: bool) -> toml::Value {
     // RustyFiles uses straight #RRGGBBAA. Keep menus opaque for readability.
     // HyperGlass applies its own surface alpha to window_bg and content_bg.
-    let base = p.solid.mix(p.tint.0, p.tint.0.a * 0.6);
+    // The shell palette borrows its hue from the accent. File surfaces keep
+    // their own neutral grey. Only opacity tracks the Liquid tint setting.
+    let base = if p.dark { rgb(0x17181b) } else { rgb(0xf4f5f7) };
     let card = base.mix(p.text, 0.045);
-    let body = if opaque { 1. } else { (p.tint.0.a * 0.58 + 0.24).clamp(0.42, 0.9) };
+    let body = if opaque { 1. } else { (p.tint.0.a * 0.46 + 0.44).clamp(0.58, 0.90) };
+    let neutral = if p.dark { rgb(0xffffff) } else { rgb(0x10141a) };
     let mut out = toml::Table::new();
     for (key, c) in [
         ("window_bg", base.alpha(body)),
         ("titlebar_bg", base.alpha(0.12)),
-        ("sidebar_bg", p.tint.1.alpha(0.24)),
+        ("sidebar_bg", base.alpha(0.24)),
         ("content_bg", card.alpha(0.36)),
         ("address_bar_bg", p.well),
         ("card_bg", card.alpha(1.)),
@@ -38,12 +41,12 @@ fn colors(p: Palette, opaque: bool) -> toml::Value {
         ("accent", p.accent),
         ("accent_text", p.on_accent),
         ("hover", p.glow),
-        ("menu_hover_bg", p.accent.alpha(0.16)),
+        ("menu_hover_bg", neutral.alpha(0.095)),
         ("menu_hover_text", p.text),
-        ("pressed", p.accent.alpha(0.27)),
-        ("selection", p.accent.alpha(0.20)),
+        ("pressed", neutral.alpha(0.18)),
+        ("selection", neutral.alpha(if p.dark { 0.13 } else { 0.09 })),
         ("selection_border", p.accent),
-        ("tab_active", p.accent.alpha(0.19)),
+        ("tab_active", neutral.alpha(if p.dark { 0.15 } else { 0.10 })),
         ("danger", p.bad),
     ] {
         let rgb = c.hex();
@@ -90,16 +93,19 @@ impl Options {
         }
         t.insert("accent_color".into(), self.palette.accent.hex().into());
         t.insert("windows_file_explorer_theme".into(), false.into());
-        for key in ["accent_active_tab", "accent_address_bar", "toolbar_accent_icons"] {
-            t.insert(key.into(), true.into());
+        // RustyFiles applies its own accent wash after loading a custom theme.
+        for key in ["accent_active_tab", "accent_address_bar", "accent_commandbar"] {
+            t.insert(key.into(), false.into());
         }
+        t.insert("toolbar_accent_icons".into(), true.into());
         let tint = (self.tint - 0.30).clamp(0., 0.65);
         for (key, value) in [
             ("hg_frost", 62),
             ("hg_tint", 56 + (tint * 56.).round() as i64),
             ("hg_surface", 54 + (tint * 48.).round() as i64),
             ("hg_refraction", if self.material == "glass" && self.lens { 37 } else { 0 }),
-            ("hg_saturation", 62),
+            // Zero is unity in HyperGlass. No extra boost before the backdrop grade.
+            ("hg_saturation", 0),
         ] {
             t.insert(key.into(), value.into());
         }

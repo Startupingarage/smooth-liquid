@@ -48,6 +48,7 @@ pub(crate) fn start(cx: &mut App) {
                     s.accent_color = disk.accent_color;
                     s.accent_active_tab = disk.accent_active_tab;
                     s.accent_address_bar = disk.accent_address_bar;
+                    s.accent_commandbar = disk.accent_commandbar;
                     s.toolbar_accent_icons = disk.toolbar_accent_icons;
                     s.windows_file_explorer_theme = disk.windows_file_explorer_theme;
                     s.font = disk.font;

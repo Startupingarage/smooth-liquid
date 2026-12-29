@@ -106,9 +106,11 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
     float compression = excess * excess / ((excess + 0.145) * max(energy, 0.001));
     color -= delta * (compression * smoothstep(1.6 * scale, 6 * scale, depth));
 
-    float facing = dot(n, float2(-0.49, -0.872));
-    float gleam = pow(abs(facing), 5);
-    float rim = exp2(-depth / (0.76 * scale)) * (0.22 + 0.55 * gleam);
-    float highlight = 0.085 * roll * roll * gleam;
+    // One soft reflection from above. The underside should transmit the
+    // scene without drawing a second white contour around the whole shape.
+    float facing = saturate(dot(n, float2(-0.49, -0.872)));
+    float gleam = pow(facing, 5);
+    float rim = exp2(-depth / (0.66 * scale)) * (0.012 + 0.126 * gleam);
+    float highlight = 0.014 * roll * roll * gleam;
     return float4(lerp(color, float3(0.95, 0.985, 1), saturate(rim + highlight)), 1);
 }

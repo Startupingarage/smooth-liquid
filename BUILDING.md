@@ -4,12 +4,12 @@
 
 ## Инструменты
 
-- Rust stable для x86_64 Windows и Cargo. При подготовке версии 0.5.9 использовался Rust 1.101.0, целевая платформа `x86_64-pc-windows-gnu`.
+- Rust stable для x86_64 Windows и Cargo. При подготовке версии 0.5.19 использовался Rust 1.101.0, целевая платформа `x86_64-pc-windows-gnu`.
 - Для MSVC нужны инструменты сборки C++ и Windows SDK с компилятором ресурсов `rc.exe`. Команды запускаются в Developer PowerShell.
 - Для GNU нужны MinGW-w64 и `windres.exe` в PATH. Если используется автономный Rust GNU без препроцессора C, передайте `-StandaloneGnu`. В таком режиме скрипт собирает [небольшой адаптер](tools/smooth-windres.rs) для полностью сформированного файла ресурсов.
-- При первой сборке Cargo загружает зависимости по двум файлам `Cargo.lock`. Скрипт [Prepare-Modules.ps1](tools/Prepare-Modules.ps1) загружает fd и dust, сверяет SHA-256 архивов и EXE. После проверки утилиты сжимаются в формате DEFLATE. При извлечении программа проверяет размер и хеш каждого EXE.
+- При первой сборке Cargo загружает зависимости по файлу `Cargo.lock` рабочего пространства Liquid. Скрипт [Prepare-Modules.ps1](tools/Prepare-Modules.ps1) загружает fd и dust, сверяет SHA-256 архивов и EXE. После проверки утилиты сжимаются в формате DEFLATE. При извлечении программа проверяет размер и хеш каждого EXE.
 - [Prepare-RustyFiles.ps1](tools/Prepare-RustyFiles.ps1) загружает [портативный выпуск RustyFiles 1.3.4](https://github.com/gelenmedya/rustyfiles/releases/tag/v1.3.4), сверяет SHA-256 архива, исполняемого файла и текст лицензии. В установщик входят сжатый `rustyfiles.exe` и лицензия. Исходный код менеджера находится [у разработчика](https://github.com/gelenmedya/rustyfiles/tree/v1.3.4).
-- [Build.ps1](tools/Build.ps1) собирает [rexplorer для Liquid](modules/rexplorer/ORIGIN.md) из исходников, проверяет ресурс версии и помещает EXE в `bundled/rexplorer`. Затем Cargo встраивает файлы модуля, лицензии, обои и шейдеры в установщик. При сборке с `-Offline` нужны локальные копии fd, dust, архив `bundled/rustyfiles/rustyfiles-win-Portable.zip` и кеш зависимостей обоих рабочих пространств.
+- [Build.ps1](tools/Build.ps1) встраивает RustyFiles, fd, dust, лицензии, обои и шейдеры в установщик. Для `-Offline` подготовьте кеш Cargo, fd и dust, а также локальную сборку RustyFiles для Liquid или архив `bundled/rustyfiles/rustyfiles-win-Portable.zip`.
 - Перед первым прямым вызовом Cargo выполните `.\tools\Build.ps1`. Повторите этот шаг при изменении модуля или общего графического кода.
 
 ## RustyFiles с обновлением оформления в открытых окнах
@@ -32,7 +32,7 @@ if ($LASTEXITCODE) { throw 'Clone failed' }
 
 ## Сборка с портативным RustyFiles
 
-Без параметра `-RustyFilesBundle` используется проверенный портативный выпуск разработчика. В этой конфигурации для применения темы нужно заново открыть менеджер. Локальная коррекция яркости стекла из сборки Liquid недоступна.
+Без параметра `-RustyFilesBundle` используется проверенный портативный выпуск разработчика. В этой конфигурации для применения темы нужно заново открыть менеджер. Коррекцию яркости и насыщенности фона в шейдере обеспечивает только сборка для Liquid.
 
 Откройте PowerShell в корне исходников и выполните
 
@@ -83,16 +83,16 @@ background_io = false
 Снимки для README создаются из демонстрационного профиля. Запускайте команды из корня репозитория.
 
 ```powershell
-.\dist\Smooth-Liquid-Setup.exe --render settings-modules docs\modules.png ru scale=1.5 wall=artwork\sea.png accent=#99dff7
-.\dist\Smooth-Liquid-Setup.exe --render activity-all docs\activity.png ru scale=1.5 wall=artwork\sea.png accent=#99dff7
-.\dist\Smooth-Liquid-Setup.exe --render activity-disks docs\disk-activity.png ru scale=1.5 wall=artwork\sea.png accent=#99dff7
+.\dist\Smooth-Liquid-Setup.exe --render settings-modules docs\modules.png ru scale=1.5 wall=artwork\grey.png accent=#66f5ae
+.\dist\Smooth-Liquid-Setup.exe --render activity-all docs\activity.png ru scale=1.5 wall=artwork\sea.png accent=#4ade80
+.\dist\Smooth-Liquid-Setup.exe --render activity-download docs\central.png ru scale=1.5 wall=artwork\sea.png accent=#4ade80
+.\dist\Smooth-Liquid-Setup.exe --render activity-disks docs\disk-activity.png ru scale=1.5 wall=artwork\grey.png accent=#66f5ae
 ```
 
 ## Проверка
 
 ```powershell
 cargo fmt --all --check
-cargo test --manifest-path modules/rexplorer/Cargo.toml --release --locked -p rexplorer --bin rexplorer -- --test-threads=1
 cargo test --release --locked -p smooth-core -p smooth-compose -p smooth-platform -p smooth-shell -- --test-threads=1
 ```
 
@@ -177,23 +177,25 @@ try {
 
 В режиме `LIQUID_TOUR_PROOFS=1` вместо видео сохраняются два PNG в секунду. Для готового ролика эту переменную нужно убрать из окружения.
 
-Ролик длится 33 секунды. В нем 1980 кадров с разрешением 1920 × 1080. Для сцен файлового менеджера используются четыре снимка `tools/tour/rf-*.png`. Они сняты в RustyFiles 1.3.4 с отдельным профилем, матовым фоном и тестовой папкой. На снимках видны одна папка, две панели, выделенный файл и окно DirectLook после нажатия пробела. При замене кадров проверьте содержимое окна и фон под ним.
+Ролик длится 32 секунды. В нем 1920 кадров с разрешением 1920 × 1080 и частотой 60 кадров/с. Звуковой дорожки нет. Отдельная обложка `cover.png` рендерится вместе с фильмом в новой папке. В сценах показаны таймер, Steam, все четыре модуля, кнопки открытия диспетчера задач, RustyFiles, зоны окон, пресеты стекла и смена темы. Для сцен файлового менеджера используются четыре снимка `tools/tour/rf-*.png`. Они сняты в RustyFiles 1.3.4 с отдельным профилем, матовым фоном и тестовой папкой. На снимках видны одна папка, две панели, выделенный файл и окно DirectLook после нажатия пробела. При замене кадров проверьте содержимое окна и фон под ним.
 
 Внеэкранный рендер использует палитру и элементы управления из настроек. Для матового режима он размывает демонстрационные обои, поскольку на этой поверхности нет системного фона Windows. Для Liquid работают шейдеры панели.
 
-Для анимированного превью README используйте FFmpeg с `libwebp_anim`. Команда сохраняет результат рядом с MP4.
+Для анимированного превью README нужен FFmpeg с `libwebp_anim`. [Скрипт монтажа](tools/Build-Preview.ps1) берет `Smooth-Liquid.mp4` и `cover.png` из одной папки и собирает из них короткую петлю `tour.webp` при 960 × 540 и 15 кадрах/с. Первый и последний планы используют одну обложку.
 
 ```powershell
-ffmpeg.exe -n -i .\dist\tour\Smooth-Liquid.mp4 -an -vf 'fps=10,scale=960:540:flags=lanczos:in_color_matrix=bt709:out_color_matrix=bt601,format=yuv420p' -c:v libwebp_anim -quality 74 -compression_level 3 -loop 0 .\dist\tour\tour.webp
+.\tools\Build-Preview.ps1 -Directory .\dist\tour
 ```
+
+Сверьте превью и обложку перед копированием в `docs`. В README статичная обложка выбрана для читателей с настройкой уменьшенного движения. Полная версия видео входит в файлы выпуска на GitHub.
 
 ## Иллюстрация и обои
 
 Команда для демонстрации интерфейса на вымышленных данных без захвата экрана
 
 ```powershell
-.\dist\Smooth-Liquid-Setup.exe --render overview overview.png ru wall=artwork\sea.png cover=artwork\coral.png scale=1.5 accent=#99dff7
-.\dist\Smooth-Liquid-Setup.exe --render settings-bar browser.png ru wall=artwork\mint.png scale=1 accent=#8defce
+.\dist\Smooth-Liquid-Setup.exe --render overview overview.png ru wall=artwork\violet.png cover=artwork\coral.png scale=1.2 accent=#8ee0fd
+.\dist\Smooth-Liquid-Setup.exe --render settings-bar browser.png ru wall=artwork\grey.png scale=1.5 accent=#66f5ae
 ```
 
 Фоны уже включены в дерево исходников. При необходимости их можно сгенерировать заново из [графического кода Smooth](film/src/silk.glsl). Требуются Python с `moderngl`, `numpy`, `Pillow` и OpenGL 4.3. Команда `python tools/silk-4k.py` заново запишет восемь файлов в `artwork`.

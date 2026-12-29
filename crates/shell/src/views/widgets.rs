@@ -50,6 +50,15 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     }
 }
 
+fn performance_title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
+    let mut row = a.cut_top(30.);
+    let button = row.cut_right(30.).center(30., 30.);
+    let label = tr("Task Manager");
+    ui.icon_button(button, g::SPEED, label, Act::Url("taskmgr.exe".into())).tip = Some(label.into());
+    row.cut_right(8.);
+    title(ui, &mut row, s, right);
+}
+
 fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
     let mut h = a.cut_top(24.0);
     a.cut_top(6.0);
@@ -81,12 +90,12 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
-            title(ui, &mut a, tr("Memory"), &format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)));
+            performance_title(ui, &mut a, tr("Memory"), &format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)));
             big(ui, &mut a, v, tr("in use"));
             top(ui, a, true);
         }
         Island::Cpu => {
-            title(ui, &mut a, tr("Processor"), "");
+            performance_title(ui, &mut a, tr("Processor"), "");
             let mut r = a.cut_top(80.0);
             a.cut_top(12.0);
             ui.card(r);

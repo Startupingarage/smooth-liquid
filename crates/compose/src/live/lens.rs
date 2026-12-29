@@ -260,6 +260,36 @@ mod tests {
     }
 
     #[test]
+    fn dark_capsules_have_one_quiet_top_reflection() -> Result<()> {
+        let dev = device()?;
+        let ctx = unsafe { dev.GetImmediateContext()? };
+        let mut bytes = vec![24u8; 640 * 480 * 4];
+        for p in bytes.chunks_exact_mut(4) {
+            p[3] = 255;
+        }
+        let source = texture(&dev, 640, 480, D3D11_BIND_SHADER_RESOURCE.0 as _, Some(&bytes))?;
+        let mut lens = Lens::new(&dev, &source, Some((0.32, true)))?;
+        let mut target = None;
+        for (w, h, scale) in [(240, 40, 1.), (360, 60, 1.5), (480, 80, 2.)] {
+            let shape = Shape { rect: rect(64., 48., w as f32, h as f32), radius: h as f32 * 0.5 };
+            for bend in [false, true] {
+                lens.edge_lens = bend;
+                lens.render(&dev, &ctx, &mut target, shape, scale, true, true)?;
+                let px = pixels(&dev, &ctx, &target)?;
+                let sample = |x: usize, y: usize| px[(y * w + x) * 4] as i32;
+                let face = sample(w / 2, h / 2);
+                let top = sample(w / 2, 0) - face;
+                let bottom = sample(w / 2, h - 1) - face;
+                let side = sample(0, h / 2) - face;
+                eprintln!("capsule {w}x{h} bend={bend} face={face} top={top} bottom={bottom} side={side}");
+                assert!((5..=28).contains(&top) && bottom.abs() <= 5 && side.abs() <= 6);
+                assert!(px.chunks_exact(4).all(|p| p[0] as i32 <= face + 40));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn lens_keeps_the_face_soft_and_bends_only_the_edge() -> Result<()> {
         let dev = device()?;
         let ctx = unsafe { dev.GetImmediateContext()? };

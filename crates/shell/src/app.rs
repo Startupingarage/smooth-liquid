@@ -1006,7 +1006,7 @@ impl App {
         let st = &mut self.st;
         match m {
             Msg::FilePanel(reply) => self.file_reply(reply),
-            Msg::FileWindowFallback => self.say(tr("Files"), tr("RustyFiles unavailable. Opened rexplorer.")),
+            Msg::FileWindowFallback => self.say(tr("Files"), tr("RustyFiles unavailable. Opened Windows Explorer.")),
             Msg::FileWindowFailed => self.say(tr("Files"), tr("Cannot open the file manager")),
             Msg::Key(k) => self.key(k),
             Msg::Players(players) => {
@@ -2438,8 +2438,8 @@ impl App {
         if was.modules.folders != now.modules.folders {
             self.folder_setting();
         }
-        if (was.modules.rustyfiles, was.modules.directlook, was.modules.browse_archives, was.modules.file_glass, was.modules.show_hidden)
-            != (now.modules.rustyfiles, now.modules.directlook, now.modules.browse_archives, now.modules.file_glass, now.modules.show_hidden)
+        if (was.modules.directlook, was.modules.browse_archives, was.modules.file_glass, was.modules.show_hidden)
+            != (now.modules.directlook, now.modules.browse_archives, now.modules.file_glass, now.modules.show_hidden)
             || was.look != now.look
         {
             self.later(Tick::FileTheme, 200);
@@ -2859,16 +2859,15 @@ fn win_panels_over_fullscreen() -> Result<()> {
     // separate action in Module settings. Only close this test's own window.
     a.st.cfg.modules.win_e = true;
     a.game = false;
-    for primary in [true, false] {
-        a.st.cfg.modules.rustyfiles = primary;
+    {
         a.key(keys::Key::Files);
         a.settle();
         assert!(a.panel().is_none());
         {
             use windows::core::{w, PCWSTR};
             use windows::Win32::Foundation::{LPARAM, WPARAM};
-            use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetDlgItem, IsWindow, PostMessageW, WM_CLOSE};
-            let (folder, class, name) = if primary { ("modules/rustyfiles", w!("GPUI::Window"), "rustyfiles.exe") } else { ("modules/rexplorer", w!("RexplorerMain"), "rexplorer.exe") };
+            use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, IsWindow, PostMessageW, WM_CLOSE};
+            let (folder, class, name) = ("modules/rustyfiles", w!("GPUI::Window"), "rustyfiles.exe");
             let owned = util::data_dir().join(folder).to_string_lossy().to_lowercase();
             let start = Instant::now();
             let manager = loop {
@@ -2877,14 +2876,7 @@ fn win_panels_over_fullscreen() -> Result<()> {
                 while let Ok(h) = unsafe { FindWindowExW(None, last, class, PCWSTR::null()) } {
                     last = Some(h);
                     let path = util::process_path(smooth_platform::wins::pid(h)).unwrap_or_default().to_lowercase();
-                    if std::path::Path::new(&path).starts_with(&owned)
-                        && path.ends_with(name)
-                        && if primary {
-                            unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(h).as_bool() }
-                        } else {
-                            [102, 110, 109].iter().all(|n| unsafe { GetDlgItem(Some(h), *n).is_ok() })
-                        }
-                    {
+                    if std::path::Path::new(&path).starts_with(&owned) && path.ends_with(name) && unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(h).as_bool() } {
                         found = Some(h);
                         break;
                     }
@@ -2896,7 +2888,7 @@ fn win_panels_over_fullscreen() -> Result<()> {
                 std::thread::sleep(Duration::from_millis(50));
             };
             eprintln!("Win+E opened the embedded {name}");
-            if primary && option_env!("SMOOTH_RF_PAYLOAD").is_some() {
+            if option_env!("SMOOTH_RF_PAYLOAD").is_some() {
                 let profile = util::data_dir().join("modules/rustyfiles/profile");
                 let logfile = profile.join("rustyfiles.log");
                 let reloads = || std::fs::read_to_string(&logfile).unwrap_or_default().matches("Liquid appearance applied").count();
@@ -2928,6 +2920,10 @@ fn win_panels_over_fullscreen() -> Result<()> {
                     assert_eq!(settings["theme"].as_str(), Some(if dark { "dark" } else { "light" }));
                     assert_eq!(settings["accent_color"].as_str(), Some(accent));
                     assert_eq!(settings["font"].as_str(), Some("Calibri"));
+                    for key in ["accent_active_tab", "accent_address_bar", "accent_commandbar"] {
+                        assert_eq!(settings[key].as_bool(), Some(false));
+                    }
+                    assert_eq!(settings["toolbar_accent_icons"].as_bool(), Some(true));
                     assert!(unsafe { IsWindow(Some(manager)).as_bool() });
                     assert_eq!(smooth_platform::wins::pid(manager), pid);
                     let log = std::fs::read_to_string(&logfile).unwrap();

@@ -1,9 +1,0 @@
-[package]
-name = "rexplorer-core"
-version = "1.5.0"
-license = "MIT"
-edition = "2024"
-publish = false
-
-[dependencies]
-windows = { workspace = true, features = ["Win32_NetworkManagement_WNet", "Win32_System_Com_Urlmon", "Win32_Security_Authorization"] }

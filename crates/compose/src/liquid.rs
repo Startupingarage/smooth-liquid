@@ -84,7 +84,7 @@ fn render(b: &Bitmap, soft: &Bitmap, s: Shape, w: u32, h: u32) -> Vec<u8> {
             let cos_r = (1. - sin_r * sin_r).sqrt();
             let bend = bevel * 0.97 * (sin_i * cos_r - cos_i * sin_r) / (cos_i * cos_r + sin_i * sin_r);
             let light = -0.55 * nx - 0.835 * ny;
-            let spec = light.max(0.).powi(5) + 0.7 * (-light).max(0.).powi(6);
+            let spec = light.max(0.).powi(5);
             let edge = (1. - depth / 2.1).max(0.);
             // A single reflection at the outer lip. Keep the two background
             // sources at a stable ratio across small islands, even on high contrast wallpaper.
@@ -95,7 +95,7 @@ fn render(b: &Bitmap, soft: &Bitmap, s: Shape, w: u32, h: u32) -> Vec<u8> {
             let arc = roll * across * (0.075 + 0.047 * panel) / (1. + across.abs() / 850.);
             let mx = x * 0.966 - ny * arc;
             let my = y * 0.966 + nx * arc;
-            let glow = (edge * (0.28 + 0.85 * spec) + t.powi(4) * 0.24 * spec).min(0.94);
+            let glow = edge * (0.012 + 0.115 * spec) + t.powi(4) * 0.011 * spec;
             let clear = ((1. - depth / bevel) / 0.94).clamp(0., 1.);
             let diffuse = (1. - clear.powf(2.6 - 1.2 * panel)) * (0.78 + 0.16 * panel);
             let alpha = 0.46 + 0.07 * panel + 0.055 * t.powi(4) + 0.40 * panel * roll;
@@ -169,7 +169,11 @@ mod tests {
     fn specular_edges_and_clamped_sampling() {
         let b = Bitmap::new(1, 1, vec![0, 0, 0, 255]);
         let px = render(&b, &b, Shape { rect: rect(-12., -8., 80., 40.), radius: 20. }, 80, 40);
-        assert!(px[40 * 4] > px[(80 * 20 + 40) * 4] + 40);
+        let centre = px[(80 * 20 + 40) * 4];
+        let top = px[40 * 4];
+        let bottom = px[(80 * 39 + 40) * 4];
+        assert!((centre + 3..=centre + 14).contains(&top));
+        assert!(bottom.abs_diff(centre) <= 3);
         assert!(px.chunks_exact(4).all(|p| p[..3].iter().all(|v| *v <= p[3])));
     }
 }

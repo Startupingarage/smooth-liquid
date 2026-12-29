@@ -346,6 +346,57 @@ mod tests {
         }
     }
 
+    // Prepare an isolated theme for reproducing the screenshots in tools/tour.
+    // This never launches the manager or reads the desktop user's file profile.
+    #[test]
+    #[ignore = "requires an empty LIQUID_TOUR_PROFILE"]
+    fn prepare_tour_profile() {
+        let path = PathBuf::from(std::env::var_os("LIQUID_TOUR_PROFILE").unwrap());
+        assert!(path.is_absolute() && path.read_dir().unwrap().next().is_none());
+        let mut options = sample();
+        options.material = "acrylic";
+        options.font = "Segoe UI Variable Text".into();
+        options.prepare(&path).unwrap();
+        let data = fs::read_to_string(path.join("settings.toml")).unwrap().parse::<toml::Table>().unwrap();
+        assert_eq!(data["theme_folder"].as_str(), Some("Smooth Liquid"));
+        assert_eq!(data["accent_active_tab"].as_bool(), Some(false));
+        assert_eq!(data["accent_address_bar"].as_bool(), Some(false));
+        assert_eq!(data["toolbar_accent_icons"].as_bool(), Some(true));
+    }
+
+    #[test]
+    fn changing_accent_only_recolors_foreground_details() {
+        use smooth_core::color::rgb;
+        for dark in [true, false] {
+            for surface in ["glass", "acrylic", "solid"] {
+                let mut options = sample();
+                options.material = surface;
+                let mut settings: toml::Table = "accent_commandbar = true\naccent_active_tab = true\naccent_address_bar = true".parse().unwrap();
+                let mut theme = |accent| {
+                    options.palette = Palette::new(dark, rgb(accent), 0.32).for_widgets();
+                    options.appearance(&mut settings);
+                    options.theme_text().unwrap().parse::<toml::Table>().unwrap()
+                };
+                let green = theme(0x4ade80);
+                let purple = theme(0x9762f0);
+                for key in ["accent_commandbar", "accent_active_tab", "accent_address_bar"] {
+                    assert_eq!(settings[key].as_bool(), Some(false));
+                }
+                assert_eq!(settings["toolbar_accent_icons"].as_bool(), Some(true));
+                assert_eq!(settings["hg_saturation"].as_integer(), Some(0));
+                for mode in ["light", "dark"] {
+                    for (key, value) in green[mode].as_table().unwrap() {
+                        if !matches!(key.as_str(), "accent" | "accent_text" | "selection_border") {
+                            assert_eq!(*value, purple[mode][key.as_str()], "{mode} {surface} {key}");
+                        }
+                    }
+                    assert_ne!(green[mode]["accent"], purple[mode]["accent"]);
+                    assert_eq!(green[mode]["accent"], green[mode]["selection_border"]);
+                }
+            }
+        }
+    }
+
     #[test]
     fn both_palettes_and_material_follow_liquid_without_touching_navigation() {
         let mut options = sample();
@@ -428,7 +479,7 @@ sort = "size"
         for key in ["background_offered", "browse_archives", "directlook_enabled", "hg_freeze_behind"] {
             assert_eq!(data[key].as_bool(), Some(true), "{key}");
         }
-        assert_eq!(data["accent_active_tab"].as_bool(), Some(true));
+        assert_eq!(data["accent_active_tab"].as_bool(), Some(false));
         assert_eq!(data["hg_refraction"].as_integer(), Some(37));
         assert_eq!(data["hg_frost"].as_integer(), Some(62));
         assert_eq!(data["layout"]["sort"].as_str(), Some("size"));

@@ -291,6 +291,16 @@ mod tests {
             small_quick_controls_fit(&gfx, &mut st, ctx);
             {
                 use crate::mem_review::{Action, Choice, Review};
+                for island in [Island::Cpu, Island::Memory] {
+                    let controls = spots(&gfx, &st, ctx, &What::Widget(island));
+                    let mut buttons = controls.iter().filter(|s| matches!(&s.act, Act::Url(path) if path == "taskmgr.exe"));
+                    let button = buttons.next().expect("task manager shortcut");
+                    assert!(buttons.next().is_none());
+                    assert_eq!(button.label, tr("Task Manager"));
+                    assert_eq!(button.tip.as_deref(), Some(tr("Task Manager")));
+                    assert!(button.r.x > 260. && button.r.y < 32. && button.r.w >= 28. && button.r.h >= 28.);
+                    assert!(controls.iter().all(|other| other.r.y >= button.r.bottom() || other.r.right() <= button.r.x || std::ptr::eq(other, button)));
+                }
                 let what = What::Widget(Island::Memory);
                 let choices: Vec<_> = (0..4)
                     .map(|i| Choice {
@@ -379,8 +389,8 @@ mod tests {
                         set(&mut local.cfg);
                     }
                     let m = &local.cfg.modules;
-                    assert!(m.rustyfiles && !m.directlook && !m.browse_archives);
-                    assert!(!m.wide && !m.fd && !m.dust && !m.rexplorer && m.win_e && m.folders);
+                    assert!(!m.directlook && !m.browse_archives);
+                    assert!(!m.wide && !m.fd && !m.dust && !m.preview_in_rustyfiles && m.win_e && m.folders);
                     let disabled = spots(&gfx, &local, ctx, &What::Files);
                     assert!(!disabled.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Usage))));
                     assert!(disabled.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Window)) && s.label == tr("File Explorer")));
@@ -394,10 +404,7 @@ mod tests {
                         set(&mut local.cfg);
                         assert_eq!(local.cfg.modules.file_glass, effect);
                     }
-                    let alt = controls.iter().find(|s| s.label == "rexplorer").unwrap();
-                    let Act::Set(select) = &alt.act else { panic!("no manager picker") };
-                    select(&mut local.cfg);
-                    assert_eq!(local.cfg.modules.manager(), "rexplorer");
+                    assert!(!controls.iter().any(|s| s.label == "rexplorer"));
                     local.cfg.modules = Default::default();
                 }
                 for usage in [false, true] {

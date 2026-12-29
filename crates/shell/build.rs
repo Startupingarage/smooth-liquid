@@ -3,11 +3,6 @@
 fn main() {
     file_manager();
     println!("cargo:rerun-if-changed=res");
-    const MODULE: &str = "../../bundled/rexplorer/rexplorer.exe";
-    println!("cargo:rerun-if-changed={MODULE}");
-    let manager = std::fs::read(MODULE).expect("Build the Liquid file manager first with tools/Build.ps1");
-    let id = b"Startupingarage.SmoothLiquid.Rexplorer";
-    assert!(manager.windows(id.len()).any(|s| s == id), "Wrong file manager. Run tools/Build.ps1 to rebuild rexplorer for Liquid");
     println!("cargo:rerun-if-env-changed=WINDRES");
     let mut r = winresource::WindowsResource::new();
     r.set_icon("res/smooth.ico")

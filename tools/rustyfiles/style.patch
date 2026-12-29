@@ -53,6 +53,187 @@ index 684b3cf..2a4f54f 100644
              cx.set_global(settings);
              if changed {
                  crate::settings::apply_window_theme(cx);
+diff --git a/crates/rf-app/src/workspace.rs b/crates/rf-app/src/workspace.rs
+index beaea2b..9f744cd 100644
+--- a/crates/rf-app/src/workspace.rs
++++ b/crates/rf-app/src/workspace.rs
+@@ -907,11 +907,9 @@ pub struct Workspace {
+     /// The selected row of this frame's sidebar has claimed the lens (only the first of several selected rows does). A frame that ends
+     /// without a claim takes the lens out.
+     sidebar_lens_claimed: std::cell::Cell<bool>,
+-    /// Set by `render` around the call that builds the tab strip: the selected tab is a glass lens (the engine draws it behind the
+-    /// scene) instead of the Fluent fill.
+-    tab_lens: bool,
+-    /// This frame's strip gave the selected tab its lens / the "+" button its lens. A frame that ends without a claim takes the lens out.
+-    tab_lens_claimed: bool,
++    /// The glass strip keeps its original hit area and add-tab lens. Selection
++    /// is painted by the tab content so it follows reordering in the same frame.
++    glass_strip: bool,
+     plus_lens_claimed: bool,
+     /// Address-bar folder completions for the typed text, and the highlighted one.
+     addr_suggest: Vec<PathBuf>,
+@@ -2882,8 +2880,7 @@ impl Workspace {
+             glass_gen: 0,
+             sidebar_lens: false,
+             sidebar_lens_claimed: std::cell::Cell::new(false),
+-            tab_lens: false,
+-            tab_lens_claimed: false,
++            glass_strip: false,
+             plus_lens_claimed: false,
+             addr_suggest: Vec::new(),
+             addr_sel: None,
+@@ -5642,7 +5639,6 @@ impl Workspace {
+         let pane_card_on = cx.global::<crate::settings::Settings>().dual_pane_tab_card;
+         let roomy = fit_names || tab_w >= 110.;
+         let close_buttons = cx.global::<crate::settings::Settings>().tab_close_buttons;
+-        let mut tab_claimed = false;
+         let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+         // Windows' pictures on the tabs whenever the sidebar shows them, so a tab matches its folder there (issue 1211)
+         let windows_icons = windows_theme || cx.global::<crate::settings::Settings>().sidebar_windows_icons;
+@@ -5729,7 +5725,7 @@ impl Workspace {
+             };
+             rendered_tab_widths.push(tab_w);
+             let active = i == self.active;
+-            let tab_h = if self.tab_lens { 32. } else { 28. };
++            let tab_h = if self.glass_strip { 32. } else { 28. };
+             let drag = TabDrag {
+                 ix: i,
+                 title: shown.clone(),
+@@ -5741,11 +5737,6 @@ impl Workspace {
+             };
+             let accent = p.accent;
+             let drop_bg = p.selection;
+-            // Over glass the selected tab is a lens the engine draws behind the scene (the tab's rectangle made taller downwards by its
+-            // corner, cut flat by the strip) instead of the Fluent fill. A stable key per tab, so another selection slides the lens.
+-            let tab_lens = (active && self.tab_lens && !tab_claimed).then(|| crate::glass::key_of(&tab.left.entity_id().as_u64()));
+-            tab_claimed |= tab_lens.is_some();
+-            let lens_tab = tab_lens.is_some();
+             let anim = self.tab_anim.as_ref().filter(|(v, _)| *v == tab.left).map(|(_, s)| *s);
+             let el = h_flex()
+                     .id(("tab", i))
+@@ -5764,21 +5755,12 @@ impl Workspace {
+                     .items_center()
+                     .when(pinned && !named_pin, |d| d.px(px(0.)).justify_center())
+                     .when(named_pin, |d| d.px_2())
+-                    // A closed shape that stands a little above the strip's bottom (issue 168: "since the base of the tab shape doesn't
+-                    // rest on anything, it looks strange"): nothing under the strip continues the tab, so a tab open at the bottom
+-                    // looked cut off. Over glass the selected tab is the engine's lens, whose shape is drawn standing on the strip.
+-                    .when(self.tab_lens, |d| d.rounded_t(theme::RADIUS))
+-                    .when(!self.tab_lens, |d| d.rounded(theme::RADIUS).mb(px(2.)))
+                     .text_sm()
+-                    // while the tab moves (tabs open or close beside it, the window is resized) the scene paints the fill itself: the
+-                    // engine's lens would trail the tab (see glass::LensPhase)
+-                    .when(active && (tab_lens.is_none() || crate::glass::lens_phase(self.glass_hwnd, crate::glass::SLOT_TAB) != crate::glass::LensPhase::Rest), |d| d.bg(p.tab_active))
+-                    .when_some(tab_lens, |d, key| {
+-                        d.relative().child(crate::glass::lens_probe_shaped(
+-                            crate::glass::SLOT_TAB,
+-                            key,
+-                            crate::glass::LensShape::Tab { radius: f32::from(theme::RADIUS) },
+-                        ))
++                    // Use a single straight baseline, never a clipped glass lens.
++                    // Absolute placement keeps the icon, label and drag target fixed.
++                    .relative()
++                    .when(active, |d| {
++                        d.child(div().absolute().bottom_0().left_0().right_0().h(px(2.)).bg(p.accent))
+                     })
+                     // the active tab names its colour too: an inherited one is the platform's default, white on Linux (the title
+                     // of the active tab was not seen there)
+@@ -5787,7 +5769,7 @@ impl Workspace {
+                     .when(!active, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)).group_hover("tab", |s| s.bg(p.hover)))
+                     // the ring of Tab's round on the tab bar: laid over the tab, not a border of it, so nothing in it moves
+                     .when(ringed == Some(i), |d| {
+-                        d.child(div().absolute().inset_0().rounded(theme::RADIUS).border_2().border_color(p.accent))
++                        d.child(div().absolute().inset_0().border_2().border_color(p.accent))
+                     })
+                     // a narrow tab gives its icon's room to its name (issue 279: at the narrowest a tab showed only its icon and "…";
+                     // the path is in its tip)
+@@ -5924,9 +5906,7 @@ impl Workspace {
+                         show_tab_drag_popup(d.clone(), cursor_offset, owner_hwnd, owner_handle, display_id, dark, cx);
+                         cx.new(|_| d.clone())
+                     })
+-                    // The drop marker of a tab that carries the glass lens must not change its box: the lens is measured from the box, and a
+-                    // 2 px left border made the pill jump and narrow while a dragged tab hovered the selected one. It gets a tint instead.
+-                    .drag_over::<TabDrag>(move |s, _, _, _| if lens_tab { s.bg(accent.opacity(0.22)) } else { s.border_l_2().border_color(accent) })
++                    .drag_over::<TabDrag>(move |s, _, _, _| if active { s.bg(drop_bg) } else { s.border_l_2().border_color(accent) })
+                     .on_drop(cx.listener(move |this, d: &TabDrag, window, cx| {
+                         hide_tab_drag_popup(cx);
+                         this.move_tab(d.ix, i, window, cx)
+@@ -5950,7 +5930,7 @@ impl Workspace {
+             };
+             // (the strip above the tab: a press there is a press on the tab; the tab's own presses never reach it, it stops them or
+             // they are below the strip's line)
+-            let strip_bottom = px((row_h - if self.tab_lens { tab_h } else { tab_h + 2. }).max(0.));
++            let strip_bottom = px((row_h - tab_h).max(0.));
+             tabs = if reach_top && strip_bottom > px(0.) {
+                 tabs.child(
+                     v_flex()
+@@ -5984,9 +5964,8 @@ impl Workspace {
+             };
+         }
+         self.tab_widths = rendered_tab_widths;
+-        self.tab_lens_claimed = tab_claimed;
+         // over glass the "+" sits in a round lens (a constant key: it never slides)
+-        let plus_lens = self.tab_lens;
++        let plus_lens = self.glass_strip;
+         self.plus_lens_claimed = plus_lens;
+         // outside the scrolling strip: always reachable
+         let fluent_plus = || {
+@@ -6195,7 +6174,7 @@ impl Workspace {
+             (s.vertical_tabs_width, s.vertical_tabs_collapsed)
+         };
+         let (width, collapsed, room_for_full) = vertical_tabs_layout(setting_w, setting_collapsed, self.viewport_w);
+-        self.tab_lens = false;
++        self.glass_strip = false;
+         if self.tab_scrolled_to != Some(self.active) {
+             // only when the active tab changes, so manual scrolling is not fought every frame
+             self.tab_scrolled_to = Some(self.active);
+@@ -6382,11 +6361,11 @@ impl Workspace {
+             .h(px(VTAB_ROW_H))
+             .w(px(width))
+             .items_center()
+-            .rounded(theme::RADIUS_SM)
++            .relative()
+             .text_sm()
+             .when(collapsed, |d| d.justify_center())
+             .when(!collapsed, |d| d.px_2().gap_2())
+-            .when(active, |d| d.bg(p.tab_active))
++            .when(active, |d| d.child(div().absolute().bottom_0().left_0().right_0().h(px(2.)).bg(p.accent)))
+             .when(!active, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+             .child(match shell_tab_icon {
+                 // an animated pack icon plays only with an element id (scoped to this tab's id)
+@@ -11815,8 +11794,7 @@ impl Render for Workspace {
+         self.viewport_w = f32::from(window.viewport_size().width);
+         // (the tab strip's selected tab and "+" button are lenses over glass; they claim them while the strip is built)
+         let glass_on = self.glass_shown && self.glass_hwnd != 0;
+-        self.tab_lens = glass_on;
+-        self.tab_lens_claimed = false;
++        self.glass_strip = glass_on;
+         self.plus_lens_claimed = false;
+         // The tabs stand in the column at the left (issue 1790): not in the small compact window. The Open / Save dialog follows
+         // the same setting, so the folders it carries come up in the column instead of the strip at the top. The other strip
+@@ -11833,19 +11811,11 @@ impl Render for Workspace {
+         } else {
+             0.
+         };
+-        // the accent wash of the selected tab (Settings › Appearance › Theme): only that colour changes, so the rest of the title bar is
+-        // drawn as before
+-        let titlebar = {
+-            let mut hp = p;
+-            if cx.global::<crate::settings::Settings>().accent_active_tab {
+-                hp.tab_active = theme::wash(p.tab_active, p.accent, theme::accent_wash_amount(&p) * 2.);
+-            }
+-            self.render_titlebar(&hp, window, cx)
+-        };
+-        self.tab_lens = false;
++        let titlebar = self.render_titlebar(&p, window, cx);
++        self.glass_strip = false;
+         let strip_frame = crate::glass::StripFrame {
+             on_screen: true,
+-            tab_claimed: self.tab_lens_claimed,
++            tab_claimed: false,
+             plus_claimed: self.plus_lens_claimed,
+         };
+         let toolbar = self.render_toolbar((self.viewport_w - vtab_w).max(0.), &p, window, cx);
 diff --git a/crates/rf-glass/src/engine.rs b/crates/rf-glass/src/engine.rs
 index 4a7c99e..2b0ed45 100644
 --- a/crates/rf-glass/src/engine.rs
@@ -102,10 +283,10 @@ index 4a7c99e..2b0ed45 100644
          e.command(Cmd::Freezable { hwnd: 1, on: true });
          assert!(e.wins[&1].freezable);
 diff --git a/crates/rf-glass/src/glass.hlsl b/crates/rf-glass/src/glass.hlsl
-index a395f26..3e101e2 100644
+index a395f26..a996d5b 100644
 --- a/crates/rf-glass/src/glass.hlsl
 +++ b/crates/rf-glass/src/glass.hlsl
-@@ -244,6 +244,21 @@ float3 ApplyGradeTint(float3 c, float sat, float lum, float con, float4 tint)
+@@ -244,6 +244,25 @@ float3 ApplyGradeTint(float3 c, float sat, float lum, float con, float4 tint)
  }
 
  // ---------------------------------------------------------------------------------------------------------------------------------
@@ -121,13 +302,17 @@ index a395f26..3e101e2 100644
 +    float energy = sqrt(dot(delta * delta, LUMA_W));
 +    float excess = max(energy - lerp(0.17, 0.11, light) - 0.045 * lens, 0.0);
 +    float knee = excess * excess / ((excess + 0.145) * max(energy, 0.001));
-+    return lerp(c, pole + delta * (1.0 - knee), smoothstep(1.6, 6.0, depth));
++    // Keep the existing brightness curve, edge and lens. A saturated window
++    // behind the pane must not compete with the UI painted above the glass.
++    float3 pane = lerp(c, pole + delta * (1.0 - knee), smoothstep(1.6, 6.0, depth));
++    float grey = dot(pane, LUMA_W);
++    return lerp(grey.xxx, pane, 0.34);
 +}
 +
  // LENSES: pieces of clear glass on the window's glass (the selection pill of a list). Drawn after the window's own colour, in slot order.
  // The same optics as the window (HeightProfile / RimShift), reading the same backdrop pyramid, but nearly without frost: the lens is the
  // sharp, clear piece in the frosted pane. A lens is a rounded rectangle with a 1 px anti aliased outline, its coverage is multiplied by the
-@@ -318,6 +333,7 @@ float4 ApplyLens(uint i, float4 base, float2 pos)
+@@ -318,6 +337,7 @@ float4 ApplyLens(uint i, float4 base, float2 pos)
          c = saturate(c * (uB.w * uC.x) + 0.5 * (1.0 - uC.x));
          c = saturate(c * uLensB.z);
          c = lerp(c, uLensT.rgb, uLensT.a);
@@ -135,7 +320,7 @@ index a395f26..3e101e2 100644
 
          // light: a highlight line just inside the edge, strongest on the side the light comes from, a soft glow behind it, and a faint
          // dark line further in on the opposite side
-@@ -500,6 +516,8 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
+@@ -500,6 +520,8 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
                  tint = lerp(tint, acTint, ac);
              }
              c = ApplyGradeTint(c, sat, lum, con, tint);
@@ -263,10 +448,10 @@ index b25053c..e7b6b1b 100644
          bezel: 0.421,
          max_bezel: 44.0,
 diff --git a/crates/rf-glass/src/tests.rs b/crates/rf-glass/src/tests.rs
-index d7b6937..13e19bd 100644
+index d7b6937..40a40ba 100644
 --- a/crates/rf-glass/src/tests.rs
 +++ b/crates/rf-glass/src/tests.rs
-@@ -82,6 +82,125 @@ pub(super) fn drivers() -> [bool; 2] {
+@@ -82,6 +82,157 @@ pub(super) fn drivers() -> [bool; 2] {
      [false, true] // hardware (or WARP if there is none), then WARP forced
  }
 
@@ -354,6 +539,38 @@ index d7b6937..13e19bd 100644
 +}
 +
 +#[test]
++fn liquid_quiets_colored_wallpaper_without_flattening_the_glass() {
++    if !can_draw() {
++        return;
++    }
++    let src = picture(960, 320, |x, _| [[20; 3], [248; 3], [20, 230, 40], [230, 20, 40], [45, 80, 230]][x as usize / 192]);
++    for warp in drivers() {
++        for dark in [true, false] {
++            let look = Look::regular(dark, &LookParams { tint: 56.0, frost: 62.0, refraction: 37.0, saturation: 0.0 });
++            let render = |liquid| {
++                let out = render_with(&src, 960, 320, (0, 0, 960, 320), 16.0, &Look { liquid, ..look }, warp).unwrap();
++                [96, 288, 480, 672, 864].map(|x| {
++                    let [b, g, r, a] = px(&out, 960, x, 160);
++                    assert_eq!(a, 255);
++                    [r, g, b]
++                })
++            };
++            let plain = render(false);
++            let liquid = render(true);
++            eprintln!("Backdrop dark={dark} warp={warp} {plain:?} -> {liquid:?}");
++            // Measure chroma without assuming the same luminance in both themes.
++            let spread = |rgb: [u8; 3]| u16::from(rgb.iter().max().unwrap() - rgb.iter().min().unwrap());
++            for i in [2, 3, 4] {
++                assert!(spread(liquid[i]) * 2 < spread(plain[i]), "strong color cast at {i}");
++            }
++            assert!(spread(liquid[0]) <= 3 && spread(liquid[1]) <= 3);
++            assert!(liquid[1][1] > liquid[0][1].saturating_add(20));
++            assert!(liquid[2][1] > liquid[2][0] && liquid[3][0] > liquid[3][2] && liquid[4][2] > liquid[4][0]);
++        }
++    }
++}
++
++#[test]
 +fn liquid_keeps_text_legible_over_mixed_backgrounds() {
 +    if !can_draw() {
 +        return;
@@ -392,7 +609,7 @@ index d7b6937..13e19bd 100644
  #[test]
  fn uniform_grey_centre_is_grade_plus_tint() {
      if !can_draw() {
-@@ -1110,12 +1229,16 @@ fn render_with_effects(
+@@ -1110,12 +1261,16 @@ fn render_with_effects(
      force_warp: bool,
  ) -> Result<Vec<u8>, String> {
      let geo = Geometry { w: rect.2, h: rect.3, origin: (rect.0, rect.1), scale: 1.0, radius_px: radius, cut_corners: true, shape: None, shadow: None };
@@ -410,7 +627,7 @@ index d7b6937..13e19bd 100644
          prepared.set_effects(effects, geo.scale);
          let fmt = windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
          let bind = (windows::Win32::Graphics::Direct3D11::D3D11_BIND_RENDER_TARGET.0
-@@ -1123,7 +1246,7 @@ fn render_with_effects(
+@@ -1123,7 +1278,7 @@ fn render_with_effects(
          let off = gpu::tex2d(&r.g, geo.w, geo.h, 1, fmt, bind).map_err(e("target texture"))?;
          let rtv = gpu::rtv_mip(&r.g, &off, fmt, 0).map_err(e("target view"))?;
          r.g.ctx.ClearRenderTargetView(&rtv, &[0.0; 4]);

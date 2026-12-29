@@ -82,7 +82,7 @@ fn sidebar(ui: &mut Ui, mut a: Rect) {
 }
 
 fn window_button(ui: &mut Ui, area: Rect, small: bool) {
-    let label = if ui.st.cfg.modules.rexplorer { ui.st.cfg.modules.manager() } else { tr("File Explorer") };
+    let label = if ui.st.cfg.modules.preview_in_rustyfiles { "RustyFiles" } else { tr("File Explorer") };
     if small {
         icon(ui, area, g::WINDOW, label, action(Action::Window));
     } else {

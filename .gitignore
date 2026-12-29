@@ -1,6 +1,5 @@
 # Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
 /target/
-/modules/rexplorer/target/
 *.pdb
 /out/
 /target-*/

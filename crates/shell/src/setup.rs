@@ -24,7 +24,7 @@ fn strings() -> [HSTRING; 4] {
         local("Панель и RustyFiles для Windows 10 / 11 x64", "Pasek dla Windows 10 / 11 x64", "A taskbar for Windows 10 / 11 x64"),
         if smooth_platform::util::win11() {
             local(
-                "Включены RustyFiles, rexplorer, поиск fd и анализ места dust. Стекло обрабатывается на этом компьютере. Windows может запросить разрешение на захват без рамки.",
+                "Включены RustyFiles, поиск fd и анализ места dust. Стекло обрабатывается на этом компьютере. Windows может запросить разрешение на захват без рамки.",
                 "Szkło pokazuje okna pod paskiem. Obraz jest przetwarzany na tym komputerze. Windows może zapytać o zgodę na przechwytywanie bez ramki.",
                 "Glass shows the windows behind the bar. Images are processed on this PC. Windows may ask for permission to capture without a border.",
             )

@@ -27,9 +27,9 @@ try {
         if ($LASTEXITCODE) { throw 'Cannot prepare RustyFiles source' }
         Copy-Item -LiteralPath $module -Destination $hook
     } else {
-        $other = @($status | Where-Object { $_ -notin @(' M crates/rf-app/src/glass_watch.rs',' M crates/rf-app/src/lib.rs',' M crates/rf-app/src/look/app.rs',' M crates/rf-glass/src/engine.rs',' M crates/rf-glass/src/glass.hlsl',' M crates/rf-glass/src/gpu.rs',' M crates/rf-glass/src/lib.rs',' M crates/rf-glass/src/look_tests.rs',' M crates/rf-glass/src/tests.rs','?? crates/rf-app/src/liquid_style.rs') })
+        $other = @($status | Where-Object { $_ -notin @(' M crates/rf-app/src/glass_watch.rs',' M crates/rf-app/src/lib.rs',' M crates/rf-app/src/look/app.rs',' M crates/rf-app/src/workspace.rs',' M crates/rf-glass/src/engine.rs',' M crates/rf-glass/src/glass.hlsl',' M crates/rf-glass/src/gpu.rs',' M crates/rf-glass/src/lib.rs',' M crates/rf-glass/src/look_tests.rs',' M crates/rf-glass/src/tests.rs','?? crates/rf-app/src/liquid_style.rs') })
         if ($other.Count -or !(Test-Path -LiteralPath $hook)) { throw 'Use a clean, dedicated RustyFiles checkout.' }
-        $diff = & git -c diff.suppressBlankEmpty=true diff --no-color --no-ext-diff -- crates/rf-app/src/glass_watch.rs crates/rf-app/src/lib.rs crates/rf-app/src/look/app.rs crates/rf-glass/src/engine.rs crates/rf-glass/src/glass.hlsl crates/rf-glass/src/gpu.rs crates/rf-glass/src/lib.rs crates/rf-glass/src/look_tests.rs crates/rf-glass/src/tests.rs
+        $diff = & git -c diff.suppressBlankEmpty=true diff --no-color --no-ext-diff -- crates/rf-app/src/glass_watch.rs crates/rf-app/src/lib.rs crates/rf-app/src/look/app.rs crates/rf-app/src/workspace.rs crates/rf-glass/src/engine.rs crates/rf-glass/src/glass.hlsl crates/rf-glass/src/gpu.rs crates/rf-glass/src/lib.rs crates/rf-glass/src/look_tests.rs crates/rf-glass/src/tests.rs
         if ($LASTEXITCODE -or ($diff -join [char]10) -cne ((Get-Content -LiteralPath $patch -Encoding UTF8) -join [char]10) -or
             (Get-FileHash -LiteralPath $hook).Hash -ne (Get-FileHash -LiteralPath $module).Hash) {
             throw 'Unexpected changes in RustyFiles sources. Use a clean checkout.'

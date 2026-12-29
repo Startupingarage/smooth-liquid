@@ -216,20 +216,18 @@ fn modules(l: &mut List) {
         let s = l.ui.spot(line, label, 13., Act::Set(Rc::new(|cfg| cfg.modules.collapsed ^= true)));
         s.tip = Some(label.into());
         l.ui.p.icon(if cfg.modules.collapsed { g::DOWN } else { g::UP }, line.cut_right(28.), 13., c.dim);
-        let description = if cfg.modules.rustyfiles { tr("HyperGlass · Two panes · Ctrl+Shift+D") } else { tr("Built into Liquid · fd and dust") };
+        let description = tr("HyperGlass · Two panes · Ctrl+Shift+D");
         if l.ui.p.measure(description, 12., 400) <= line.w {
             line.cut_top(13.);
-            l.ui.text(cfg.modules.manager(), line.cut_top(24.), 16., 600, c.text);
+            l.ui.text("RustyFiles", line.cut_top(24.), 16., 600, c.text);
             l.ui.text(description, line.cut_top(21.), 12., 400, c.dim);
         } else {
-            l.ui.text(cfg.modules.manager(), line, 16., 600, c.text);
+            l.ui.text("RustyFiles", line, 16., 600, c.text);
         }
     }
     if !cfg.modules.collapsed {
-        l.toggle(tr("Open with Win+E"), tr("While Liquid runs, Win+E opens the selected manager"), cfg.modules.win_e, |c| c.modules.win_e ^= true);
-        l.toggle(tr("Default for local folders"), tr("Open local folders in the selected manager while Liquid is running. Special folders stay in Windows."), cfg.modules.folders, |c| {
-            c.modules.folders ^= true
-        });
+        l.toggle(tr("Open with Win+E"), tr("While Liquid runs, Win+E opens RustyFiles"), cfg.modules.win_e, |c| c.modules.win_e ^= true);
+        l.toggle(tr("Default for local folders"), tr("Open local folders in RustyFiles while Liquid is running. Special folders stay in Windows."), cfg.modules.folders, |c| c.modules.folders ^= true);
     }
     l.section(tr("Home modules"));
     let flags = &cfg.modules.activity;
@@ -241,34 +239,29 @@ fn modules(l: &mut List) {
         return;
     }
     l.section(tr("File manager settings"));
-    l.pick(
-        tr("File manager"),
-        tr("If RustyFiles cannot start, Liquid tries rexplorer"),
-        picks!(cfg.modules.rustyfiles, modules.rustyfiles;
-        "RustyFiles" => true, "rexplorer" => false),
-    );
     l.toggle(tr("Files next to Start"), "", cfg.bar.files_button, |c| c.bar.files_button ^= true);
     l.section(tr("Shared appearance"));
     l.button(tr("Glass"), tr("Theme, accent, tint and font follow Liquid"), tr("Appearance"), Act::Open(What::Settings(Page::Look)));
     tint(l);
     edge_refraction(l);
 
-    if cfg.modules.rustyfiles {
-        if smooth_platform::util::win11() {
-            l.pick(
-                tr("Window glass"),
-                tr("Auto prefers matte with limited VRAM or high GPU load"),
-                picks!(cfg.modules.file_glass, modules.file_glass;
-                tr("Adaptive") => FileGlass::Auto, tr("Live glass") => FileGlass::Live, tr("Matte") => FileGlass::Matte),
-            );
-        } else {
-            l.note(tr("Windows 10 uses matte or solid file windows without capture"));
-        }
-        l.section(tr("File options for the next launch"));
-        l.toggle(tr("Space preview"), tr("Preview the selected file inside RustyFiles"), cfg.modules.directlook, |c| c.modules.directlook ^= true);
-        l.toggle(tr("Browse archives as folders"), tr("Browse ZIP, RAR and 7z without unpacking first"), cfg.modules.browse_archives, |c| c.modules.browse_archives ^= true);
+    if smooth_platform::util::win11() {
+        l.pick(
+            tr("Window glass"),
+            tr("Auto prefers matte with limited VRAM or high GPU load"),
+            picks!(cfg.modules.file_glass, modules.file_glass;
+            tr("Adaptive") => FileGlass::Auto, tr("Live glass") => FileGlass::Live, tr("Matte") => FileGlass::Matte),
+        );
+    } else {
+        l.note(tr("Windows 10 uses matte or solid file windows without capture"));
     }
-    l.section(tr("Quick panel and rexplorer"));
+    l.section(tr("File options for the next launch"));
+    l.toggle(tr("Space preview"), tr("Preview the selected file inside RustyFiles"), cfg.modules.directlook, |c| c.modules.directlook ^= true);
+    l.toggle(tr("Browse archives as folders"), tr("Browse ZIP, RAR and 7z without unpacking first"), cfg.modules.browse_archives, |c| c.modules.browse_archives ^= true);
+
+    l.section(tr("Folder contents"));
+    l.toggle(tr("Show hidden files"), tr("Protected system files stay hidden"), cfg.modules.show_hidden, |c| c.modules.show_hidden ^= true);
+    l.section(tr("Quick file panel"));
     for (glyph, name, sub, on, set) in [
         (g::SEARCH, tr("Search subfolders"), tr("fd searches by name as you type"), cfg.modules.fd, (|c: &mut Config| c.modules.fd ^= true) as fn(&mut Config)),
         (g::DISK, tr("Folder sizes"), tr("dust scans the current folder on request"), cfg.modules.dust, |c| c.modules.dust ^= true),
@@ -276,9 +269,6 @@ fn modules(l: &mut List) {
         module_option(l, glyph, name, sub, on, set);
     }
 
-    l.section(tr("Folder contents"));
-    l.toggle(tr("Show hidden files"), tr("Protected system files stay hidden"), cfg.modules.show_hidden, |c| c.modules.show_hidden ^= true);
-    l.section(tr("Quick file panel"));
     l.button(tr("Quick preview"), tr("A small panel for one folder"), tr("Show panel"), Act::Open(What::Files));
     l.pick(
         tr("File view"),
@@ -287,7 +277,7 @@ fn modules(l: &mut List) {
         tr("Compact view") => false, tr("Wide view") => true),
     );
     l.toggle(tr("Newest first"), tr("Downloads always shows recent files first"), cfg.modules.newest, |c| c.modules.newest ^= true);
-    l.toggle(tr("Window from preview"), tr("Turn off to use Windows Explorer from the quick panel"), cfg.modules.rexplorer, |c| c.modules.rexplorer ^= true);
+    l.toggle(tr("Window from preview"), tr("Turn off to use Windows Explorer from the quick panel"), cfg.modules.preview_in_rustyfiles, |c| c.modules.preview_in_rustyfiles ^= true);
 }
 
 fn module_option(l: &mut List, glyph: char, name: &str, sub: &str, on: bool, set: fn(&mut Config)) {
@@ -539,7 +529,7 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
-            l.button(cfg.modules.manager(), tr("Folders, file search and disk usage"), tr("Modules"), Act::Open(What::Settings(Page::Modules)));
+            l.button("RustyFiles", tr("Folders, file search and disk usage"), tr("Modules"), Act::Open(What::Settings(Page::Modules)));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;

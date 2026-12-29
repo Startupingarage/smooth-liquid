@@ -12,7 +12,6 @@ name = "smooth"
 path = "src/main.rs"
 
 [dependencies]
-rexplorer-core = { path = "../rexplorer-core" }
 smooth-core.workspace = true
 smooth-motion.workspace = true
 smooth-compose.workspace = true

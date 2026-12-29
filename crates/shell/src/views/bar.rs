@@ -500,9 +500,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let (at, _) = app_rects(r, icon, st.cfg.bar.edge, 0.0);
             let key = "liquid:files";
             ui.out.sprites.push(Sprite { key: key.into(), r: at, draw: Drawn::Folder, magnify: true });
-            let s = ui.spot(r.center(38.0, 34.0), st.cfg.modules.manager(), 11.0, Act::Files(crate::files::Action::Launch));
+            let s = ui.spot(r.center(38.0, 34.0), "RustyFiles", 11.0, Act::Files(crate::files::Action::Launch));
             s.alt = Act::Open(What::Settings(Page::Modules));
-            s.tip = Some(st.cfg.modules.manager().into());
+            s.tip = Some("RustyFiles".into());
             s.pic = Some(key.into());
         });
     }

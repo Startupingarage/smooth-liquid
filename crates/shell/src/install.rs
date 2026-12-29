@@ -434,7 +434,7 @@ mod tests {
             let status =
                 Command::new(&app).arg("--verify-modules").creation_flags(0x08000000).env("PATH", std::env::var_os("SystemRoot").map(PathBuf::from).unwrap().join("System32")).status().unwrap();
             assert!(status.success(), "installed build failed with {status:?}");
-            assert!(util::data_dir().join("modules/rexplorer").is_dir());
+            assert!(!util::data_dir().join("modules/rexplorer").exists());
             assert!(util::data_dir().join("modules/rustyfiles").is_dir());
             println!("Fresh install verified from the release, no tools on PATH");
         }

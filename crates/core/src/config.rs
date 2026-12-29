@@ -435,9 +435,7 @@ pub struct Modules {
     pub wide: bool,
     pub fd: bool,
     pub dust: bool,
-    // The historical flag selects the full module from the quick drawer.
-    pub rexplorer: bool,
-    pub rustyfiles: bool,
+    pub preview_in_rustyfiles: bool,
     pub directlook: bool,
     pub browse_archives: bool,
     pub file_glass: FileGlass,
@@ -448,16 +446,6 @@ pub struct Modules {
     pub newest: bool,
 }
 
-impl Modules {
-    pub fn manager(&self) -> &'static str {
-        if self.rustyfiles {
-            "RustyFiles"
-        } else {
-            "rexplorer"
-        }
-    }
-}
-
 impl Default for Modules {
     fn default() -> Self {
         Self {
@@ -466,8 +454,7 @@ impl Default for Modules {
             wide: true,
             fd: true,
             dust: true,
-            rexplorer: true,
-            rustyfiles: true,
+            preview_in_rustyfiles: true,
             directlook: true,
             browse_archives: true,
             file_glass: FileGlass::Auto,
@@ -590,17 +577,28 @@ impl Config {
         if t.get("look").is_some_and(|l| l.get("glass_preset").is_none()) && Some(c.glass_mix()) == GlassPreset::Liquid.mix() {
             c.look.glass_preset = GlassPreset::Liquid;
         }
-        // A valid older RustyFiles selection qualifies for a one-time migration.
-        // Leave unparseable sections, other managers and trials alone.
-        c.modules.folder_defaults_applied = !t
-            .get("modules")
-            .and_then(toml::Value::as_table)
-            .is_some_and(|m| m.get("rustyfiles").and_then(toml::Value::as_bool) == Some(true) && matches!(m.get("folder_defaults_applied"), None | Some(toml::Value::Boolean(false))));
+        if let Some(m) = t.get("modules").and_then(toml::Value::as_table) {
+            // The old preview button flag was independent of the manager picker.
+            if !m.contains_key("preview_in_rustyfiles") {
+                if let Some(v) = m.get("rexplorer").and_then(toml::Value::as_bool) {
+                    c.modules.preview_in_rustyfiles = v;
+                }
+            }
+            // Only old RustyFiles profiles qualify. A trial can save the
+            // pending migration before the first normal start, without a picker.
+            let previous = m.get("rustyfiles");
+            let pending = match m.get("folder_defaults_applied") {
+                Some(toml::Value::Boolean(false)) => previous.is_none() || previous.and_then(toml::Value::as_bool) == Some(true),
+                None => previous.and_then(toml::Value::as_bool) == Some(true),
+                _ => false,
+            };
+            c.modules.folder_defaults_applied = !pending;
+        }
         c.repair();
         c
     }
     pub fn apply_folder_defaults(&mut self) -> bool {
-        if self.modules.folder_defaults_applied || !self.modules.rustyfiles {
+        if self.modules.folder_defaults_applied {
             return false;
         }
         self.modules.folder_defaults_applied = true;
@@ -908,18 +906,23 @@ fn file_module_defaults_are_backward_compatible_and_independent() {
     let old = Config::parse("[bar]\nfiles_button = false");
     assert!(!old.bar.files_button);
     assert_eq!(old.modules, Modules::default());
-    assert!(old.modules.rustyfiles && old.modules.directlook && old.modules.browse_archives);
+    assert!(old.modules.preview_in_rustyfiles && old.modules.directlook && old.modules.browse_archives);
     assert_eq!(old.modules.file_glass, FileGlass::Auto);
     assert_eq!(Config::parse("[modules]\nfile_glass = 'matte'").modules.file_glass, FileGlass::Matte);
     let fallback = Config::parse("[modules]\nrustyfiles = false\ndirectlook = false\nbrowse_archives = false").modules;
-    assert!(!fallback.directlook && !fallback.browse_archives && fallback.manager() == "rexplorer");
+    assert!(!fallback.directlook && !fallback.browse_archives && fallback.preview_in_rustyfiles);
     assert!(!old.modules.win_e && !old.modules.folders && !old.modules.show_hidden && !old.modules.newest && !old.modules.collapsed);
     let enabled = Config::parse("[modules]\nwin_e = true\nshow_hidden = true\nnewest = true").modules;
     assert!(enabled.win_e && enabled.show_hidden && enabled.newest && enabled.fd && enabled.dust);
     let saved = Config::parse("[modules]\nfd = false\ndust = false\nrexplorer = false\nwide = false");
+    let migrated = toml::to_string(&saved.modules).unwrap();
+    let keys = migrated.parse::<toml::Table>().unwrap();
+    assert!(!keys.contains_key("rexplorer") && !keys.contains_key("rustyfiles"));
+    assert_eq!(Config::parse(&format!("[modules]\n{migrated}")).modules, saved.modules);
+    assert!(Config::parse("[modules]\nrexplorer = false\npreview_in_rustyfiles = true").modules.preview_in_rustyfiles);
     assert!(saved.bar.files_button);
-    assert!(!saved.modules.fd && !saved.modules.dust && !saved.modules.rexplorer && !saved.modules.wide);
+    assert!(!saved.modules.fd && !saved.modules.dust && !saved.modules.preview_in_rustyfiles && !saved.modules.wide);
     assert_eq!(Config::parse(&toml::to_string(&saved).unwrap()).modules, saved.modules);
     let broken = Config::parse("[modules]\nfd = false\ndust = 'no'\nrexplorer = false");
-    assert!(!broken.modules.fd && broken.modules.dust && !broken.modules.rexplorer);
+    assert!(!broken.modules.fd && broken.modules.dust && !broken.modules.preview_in_rustyfiles);
 }
