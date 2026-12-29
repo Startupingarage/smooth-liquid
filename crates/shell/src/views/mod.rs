@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
@@ -44,6 +44,8 @@ pub mod topic {
     pub const VIEW: u32 = 1 << 22;
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
+    pub const INPUT_LANGUAGE: u32 = 1 << 25;
+    pub const ZONES: u32 = 1 << 26;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -68,6 +70,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Switcher => tr("Switch windows").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(_) => tr("Menu").into(),
+        What::Zones => tr("Window zones").into(),
         What::Tip(t) => t.clone(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
@@ -78,7 +81,7 @@ pub fn topics(w: &What) -> u32 {
     use topic::*;
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
-        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
+        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | INPUT_LANGUAGE,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
@@ -102,6 +105,7 @@ pub fn topics(w: &What) -> u32 {
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
+        What::Zones => ZONES,
         What::Tip(_) => 0,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }
@@ -178,6 +182,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
+        What::Zones => st.zones.map_or((1.0, 1.0), |p| (p.bounds.w, p.bounds.h)),
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
@@ -197,7 +202,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 pub fn radius(w: &What, h: f32) -> f32 {
     match w {
         What::Island(_) => (h / 2.0).min(24.0),
-        What::Menu(_) => 18.0,
+        What::Menu(_) | What::Zones => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
         What::Widget(_) | What::Weather | What::Calendar | What::Windows(_) => 24.0,
@@ -220,6 +225,11 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Quick(q) => quick::draw(ui, *q),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),
+        What::Zones => {
+            if let Some(p) = ui.st.zones {
+                p.draw(ui);
+            }
+        }
         What::Tip(t) => {
             let mut a = ui.p.area();
             if let Some(c) = swatch(t) {
@@ -272,6 +282,8 @@ mod tests {
             start_catalogue_replaces_pins_in_place(&gfx, State::new(Default::default(), look), ctx);
             update_settings_opt_in_and_out(&gfx, &mut st, ctx);
             background_expands_in_place_and_keeps_pin_separate(&gfx, &mut st, ctx);
+            input_language_keeps_the_clock_still(&gfx, &mut st, ctx);
+            zone_controls(&gfx, State::new(Default::default(), look), ctx);
             calendar_follows_the_clock_without_covering_the_bar(&gfx, &mut st, ctx);
             calendar_week_month_and_plans_fit_independently_of_home(&gfx, &mut st, ctx);
             small_quick_controls_fit(&gfx, &mut st, ctx);
@@ -363,7 +375,10 @@ mod tests {
                     assert!(disabled.iter().any(|s| matches!(s.act, Act::Files(crate::files::Action::Window)) && s.label == tr("File Explorer")));
                     for (label, effect) in [("Live glass", smooth_core::config::FileGlass::Live), ("Matte", smooth_core::config::FileGlass::Matte), ("Adaptive", smooth_core::config::FileGlass::Auto)]
                     {
-                        let spot = controls.iter().find(|s| s.label == tr(label) && s.detail == tr("Window glass")).unwrap();
+                        let spot = controls.iter().find(|s| s.label == tr(label) && s.detail == tr("Window glass"));
+                        // Windows 10 uses the matte fallback and must not offer live capture.
+                        assert_eq!(spot.is_some(), smooth_platform::util::win11(), "unexpected availability of {label}");
+                        let Some(spot) = spot else { continue };
                         let Act::Set(set) = &spot.act else { panic!("no glass picker") };
                         set(&mut local.cfg);
                         assert_eq!(local.cfg.modules.file_glass, effect);
@@ -595,6 +610,56 @@ mod tests {
             }
         }
         st.tray_open = false;
+    }
+
+    fn zone_controls(gfx: &Gfx, mut st: State, ctx: Ctx) {
+        use crate::snap::{self, Display};
+        use smooth_core::config::{SnapLayout, SnapMode};
+        st.displays = vec![Display { id: 1, key: "wide".into(), width: 1920, height: 1080 }, Display { id: 2, key: "tall".into(), width: 1200, height: 1920 }];
+        let page = What::Settings(Page::Bar);
+        let mut rows = vec![];
+        for offset in (0..=1200).step_by(200) {
+            rows.extend(spots_at(gfx, &st, ctx, &page, Some(offset as f32)));
+        }
+        let change = |st: &mut State, label: &str, detail: &str| {
+            let item = rows.iter().find(|s| s.label == label && s.detail.contains(detail)).expect("zone option in settings");
+            let Act::Set(f) = &item.act else { panic!("no zone action") };
+            f(&mut st.cfg);
+        };
+        change(&mut st, snap::name(SnapLayout::Main), "1920 × 1080");
+        change(&mut st, snap::name(SnapLayout::Thirds), "1200 × 1920");
+        assert_eq!(st.cfg.bar.snap_layouts["wide"], SnapLayout::Main);
+        assert_eq!(st.cfg.bar.snap_layouts["tall"], SnapLayout::Thirds);
+        change(&mut st, tr("All"), "1920 × 1080");
+        assert_eq!(st.cfg.bar.snap_layouts.len(), 1);
+        assert!(st.cfg.bar.snap_layouts.contains_key("tall"));
+        change(&mut st, "Shift", tr("Show zones"));
+        assert_eq!(st.cfg.bar.snap, SnapMode::Shift);
+        change(&mut st, tr("Off"), tr("Show zones"));
+        assert_eq!(st.cfg.bar.snap, SnapMode::Off);
+        for offset in (0..=1200).step_by(300) {
+            assert!(spots_at(gfx, &st, ctx, &page, Some(offset as f32)).iter().all(|s| !s.detail.contains("1920 × 1080")));
+        }
+    }
+
+    fn input_language_keeps_the_clock_still(gfx: &Gfx, st: &mut State, ctx: Ctx) {
+        let status = What::Island(Island::Status);
+        assert_ne!(topics(&status) & topic::INPUT_LANGUAGE, 0);
+        assert_eq!(topics(&What::Calendar) & topic::INPUT_LANGUAGE, 0);
+        for w in [1024., 1366., 1920., 2560.] {
+            let ctx = Ctx { w, ..ctx };
+            let mut last = None;
+            for (id, tag) in [(0x0409, "EN"), (0x0419, "RU"), (0x0464, "FIL")] {
+                st.input_language.set(id);
+                let items = spots(gfx, st, ctx, &status);
+                let quick = items.iter().find(|s| s.label == tr("Quick settings")).unwrap();
+                let clock = items.iter().find(|s| s.label == tr("Calendar")).unwrap();
+                assert!(quick.detail.ends_with(tag));
+                assert!(quick.r.right() <= clock.r.x);
+                let geometry = (size(st, &gfx.shared, ctx, &status), quick.r, clock.r);
+                assert_eq!(*last.get_or_insert(geometry), geometry);
+            }
+        }
     }
 
     fn calendar_follows_the_clock_without_covering_the_bar(gfx: &Gfx, st: &mut State, mut ctx: Ctx) {

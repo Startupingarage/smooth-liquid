@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
 use super::welcome::mark;
@@ -302,6 +302,58 @@ fn modules(l: &mut List) {
     l.toggle(tr("Window from preview"), tr("Turn off to use Windows Explorer from the quick panel"), cfg.modules.rexplorer, |c| c.modules.rexplorer ^= true);
 }
 
+fn zones(l: &mut List) {
+    use crate::snap;
+    let st = l.ui.st;
+    let bar = &st.cfg.bar;
+    l.section(tr("Window zones"));
+    l.pick(tr("Show zones"), "", picks!(bar.snap, bar.snap; tr("Near top") => SnapMode::Top, "Shift" => SnapMode::Shift, tr("Off") => SnapMode::Off));
+    l.note(match bar.snap {
+        SnapMode::Off => return,
+        SnapMode::Top if st.windows_snap_bar => tr("Windows uses the top edge. Hold Shift while dragging to choose a Liquid zone."),
+        SnapMode::Top => tr("Drag the pointer to the very top edge, then drop the window on a zone. Esc cancels."),
+        SnapMode::Shift => tr("Hold Shift while dragging and drop on a zone. Esc cancels."),
+    });
+    for (i, d) in st.displays.iter().enumerate() {
+        let current = bar.snap_layouts.get(&d.key).copied().unwrap_or_default();
+        let title = format!("{} {}", tr("Display"), i + 1);
+        let resolution = format!("{} × {}", d.width, d.height);
+        let w = (l.a.w - 2.0 * ROW_PAD - 126.0).clamp(196.0, 350.0);
+        let Some(q) = l.row(&title, &resolution, w) else { continue };
+        let r = rect(q.right() - w, q.cy() - 20.0, w, 40.0);
+        l.ui.p.fill(r, 12.0, l.ui.c.well);
+        let portrait = d.height > d.width;
+        let cells = r.inset(3.0, 3.0).columns(SnapLayout::ALL.len(), 2.0);
+        for (&layout, cell) in SnapLayout::ALL.iter().zip(cells) {
+            let on = layout == current;
+            if on {
+                l.ui.p.fill(cell, 9.0, l.ui.c.raised);
+            }
+            let label = snap::name(layout);
+            if layout == SnapLayout::All {
+                l.ui.center(label, cell, 12.0, 600, if on { l.ui.c.text } else { l.ui.c.dim });
+            } else {
+                let mini = if portrait { cell.center(16.0, 24.0) } else { cell.center((cell.w - 6.0).min(30.0), 19.0) };
+                snap::diagram(l.ui, layout, portrait, mini, None, true);
+            }
+            let key = d.key.clone();
+            let action = Act::Set(Rc::new(move |cfg| {
+                if layout == SnapLayout::All {
+                    cfg.bar.snap_layouts.remove(&key);
+                } else {
+                    cfg.bar.snap_layouts.insert(key.clone(), layout);
+                }
+            }));
+            let s = l.ui.spot(cell, label, 9.0, action);
+            s.role = Role::Radio(on);
+            s.detail = format!("{title}, {resolution}");
+            if layout != SnapLayout::All {
+                s.tip = Some(label.into());
+            }
+        }
+    }
+}
+
 /// Small swatches use only vector primitives. No extra capture or GPU
 /// surfaces are needed while comparing materials, even in Economy.
 fn glass_presets(l: &mut List) {
@@ -437,6 +489,7 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Bar => {
+            zones(l);
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);

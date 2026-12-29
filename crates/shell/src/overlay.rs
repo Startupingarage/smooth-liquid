@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! One screen: its two windows, the islands and whatever is open above them.
 use crate::clips::Flight;
 use crate::layout;
@@ -372,7 +372,10 @@ impl Overlay {
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
-        let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
+        // The tip layer is glass without an input region. Windows retains the drag.
+        let (panel, menu) = (mine(&shown.panel), mine(&shown.menu));
+        let zones = st.zones.filter(|p| p.monitor == self.m.id).map(|p| Panel { what: What::Zones, monitor: p.monitor, from: p.bounds });
+        let tip = zones.or_else(|| mine(&shown.picker)).or_else(|| mine(&shown.tip));
         let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
@@ -443,6 +446,17 @@ impl Overlay {
                 }
             }
         }
+        // A zone picker borrows space from the dock. Hide only intersecting
+        // islands and keep their original layout for an immediate return.
+        if st.zones.is_some() || self.tip.as_ref().is_some_and(|s| s.what == What::Zones) {
+            let picker = st.zones.filter(|p| p.monitor == self.m.id);
+            for (i, c) in &self.carriers {
+                let hide = picker.is_some_and(|p| self.island(*i).is_some_and(|r| p.covers(r)));
+                if c.visual.IsVisible()? == hide {
+                    c.visual.SetIsVisible(!hide)?;
+                }
+            }
+        }
         if self.report_lens && !self.bar.is_empty() && self.bar.iter().all(|(_, s)| s.glass.lens_ready()) {
             use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
             let native = smooth_platform::taskbar::explorer_bars().iter().any(|h| unsafe { IsWindowVisible(*h).as_bool() });
@@ -469,6 +483,7 @@ impl Overlay {
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                What::Zones => p.from,
                 What::Start => layout::start(st, cx.ctx, s),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
@@ -486,12 +501,13 @@ impl Overlay {
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
-        let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
+        let tip_edge = if tip.as_ref().is_some_and(|p| p.what == What::Zones) { (0.5, 0.0) } else { edge };
+        let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, tip_edge)];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
-                    let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
+                    let jump = (matches!(p.what, What::Menu(_)) || p.what == What::Zones || s.what == What::Zones) && s.what != p.what;
                     s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| s.what == p.what).or(motion.panel()) })?;
                 }
                 (None, Some(p)) => {
@@ -499,6 +515,7 @@ impl Overlay {
                     let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
+                        What::Zones => (r.cx(), r.y),
                         What::Menu(_) => (p.from.x, p.from.y),
                         What::Start => (r.cx(), if bottom { r.bottom() } else { r.y }),
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
@@ -510,8 +527,13 @@ impl Overlay {
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
-                    self.leaving.push((s, None));
+                    if s.what == What::Zones {
+                        // Never fade the picker over the returning app icons.
+                        self.panels.Children()?.Remove(&s.glass.root)?;
+                    } else {
+                        s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                        self.leaving.push((s, None));
+                    }
                 }
                 (None, None) => {}
             }
@@ -537,7 +559,8 @@ impl Overlay {
     /// The pointer moves with a window, or without one again. Screens next to each other each show
     /// their part of the picture.
     pub fn haul(&mut self, st: &State, motion: Motion, cargo: Option<&Cargo>, dirty: u32) -> Result<()> {
-        if cargo.is_none() && self.cargo.is_none() && self.target.is_none() {
+        let zone = st.zones.filter(|p| p.monitor == self.m.id).and_then(|p| p.preview);
+        if cargo.is_none() && self.cargo.is_none() && zone.is_none() && self.target.as_ref().is_none_or(|t| t[0].at().is_none()) {
             return Ok(());
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
@@ -567,7 +590,7 @@ impl Overlay {
         }
 
         let k = self.scale;
-        let to = cargo.and_then(|c| c.to).filter(|l| l.monitor == self.m.id).map(|l| l.seen.offset(-self.m.x as f32, -self.m.y as f32).inset(3.0 * k, 3.0 * k));
+        let to = cargo.and_then(|c| c.to).filter(|l| l.monitor == self.m.id).map(|l| l.seen).or(zone).map(|r| r.offset(-self.m.x as f32, -self.m.y as f32).inset(3.0 * k, 3.0 * k));
         match (to, &self.target) {
             (Some(to), t) => {
                 if t.is_none() {
@@ -643,7 +666,8 @@ impl Overlay {
             || self.menu.is_some()
             || self.cargo.is_some()
             || self.held.is_some()
-            || self.target.is_some()
+            || self.target.as_ref().is_some_and(|t| t[0].at().is_some())
+            || self.tip.as_ref().is_some_and(|s| s.what == What::Zones)
             || self.shot_flight.is_some()
             || !self.fading_drags.is_empty()
             // The input mask can shrink immediately, but the display HWND
@@ -671,6 +695,13 @@ impl Overlay {
     fn mask(&mut self, st: &State) {
         self.dock_bounds = dock_bounds(self.m.h, self.scale, st.cfg.bar.edge);
         self.fit_content();
+        if st.zones.is_some_and(|p| p.monitor == self.m.id) {
+            if !self.region.is_empty() {
+                self.region.clear();
+                win::region(self.input, &self.region);
+            }
+            return;
+        }
         let k = self.scale;
         let mut v: Vec<_> = vec![];
         if self.side != Side::Here && !self.passive_edge {
@@ -723,6 +754,20 @@ impl Overlay {
         }
         out
     }
+    #[cfg(test)]
+    pub fn check_zone_surfaces(&self, st: &State, shown: bool) {
+        if shown {
+            assert!(self.region.is_empty());
+            assert_eq!(self.tip.as_ref().unwrap().rect.y, 0.0);
+        }
+        for (i, c) in &self.carriers {
+            let r = self.island(*i).unwrap();
+            let covered = st.zones.is_some_and(|p| p.monitor == self.m.id && p.covers(r));
+            assert_eq!(c.visual.IsVisible().unwrap(), !covered);
+        }
+        assert_eq!(self.tip.as_ref().is_some_and(|s| s.what == What::Zones), shown);
+        assert_eq!(self.target.as_ref().is_some_and(|frames| frames.iter().all(|f| f.at().is_some())), shown);
+    }
     pub fn surface(&self, s: Slot) -> Option<&Surface> {
         match s {
             Slot::Menu => self.menu.as_ref(),
@@ -744,6 +789,9 @@ impl Overlay {
     }
     /// What is at a point, from the top layer down.
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
+        if st.zones.is_some_and(|p| p.monitor == self.m.id) {
+            return None;
+        }
         let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop];
         // An open panel covers its neighbours.
         let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));

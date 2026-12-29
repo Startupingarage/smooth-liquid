@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! The program: one thread that waits, hears what happened, changes the state and repaints
 //! what the change touched. Between events it sleeps.
 use crate::icons::FACE;
@@ -37,6 +37,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    Zones,
     Optics,
     Minute,
     Second,
@@ -197,6 +198,7 @@ pub struct App {
     reached: Vec<isize>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    zone_drag: Option<crate::snap::Drag>,
     edge_dwell: crate::browser::Dwell,
     pub game: bool,
     visible: bool,
@@ -314,6 +316,7 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
+            zone_drag: None,
             edge_dwell: crate::browser::Dwell::default(),
             game: false,
             visible: true,
@@ -558,12 +561,54 @@ impl App {
         }
     }
 
+    fn zones_allowed(&self) -> bool {
+        self.visible
+            && !self.run.hands_off
+            && !self.game
+            && self.painted
+            && self.st.cfg.bar.snap != smooth_core::config::SnapMode::Off
+            && self.shown.panel.is_none()
+            && self.shown.menu.is_none()
+            && self.shown.picker.is_none()
+            && self.shown.cargo.is_none()
+            && self.shown.held.is_none()
+    }
+
+    fn cancel_zones(&mut self) {
+        self.zone_drag = None;
+        self.cancel(Tick::Zones);
+        if self.st.zones.take().is_some() {
+            self.dirty |= topic::ZONES;
+        }
+    }
+
+    fn track_zones(&mut self) {
+        if !self.zones_allowed() {
+            self.cancel_zones();
+            return;
+        }
+        let Some(drag) = &mut self.zone_drag else { return };
+        let Ok(next) = drag.tick(&self.st, &self.screens, &self.covered) else {
+            self.cancel_zones();
+            return;
+        };
+        if self.st.zones != next {
+            self.st.zones = next;
+            self.dirty |= topic::ZONES;
+        }
+        self.after(Tick::Zones, 16);
+    }
+
     fn tick(&mut self, t: Tick) {
         match t {
+            Tick::Zones => self.track_zones(),
             Tick::Optics => {
                 // A double-click on the title bar can resize the same foreground
                 // window without changing the app list. Use the existing timer.
                 if self.visible && !self.game {
+                    if self.st.input_language.refresh() {
+                        self.dirty |= topic::INPUT_LANGUAGE;
+                    }
                     if self.screens.iter().any(|s| s.front != crate::browser::front(crate::browser::top(&self.st.wins, s.m.id), &s.m)) {
                         self.look_around();
                     }
@@ -782,6 +827,7 @@ impl App {
                 }
             }
             Ev::Settings(what) => {
+                self.st.windows_snap_bar = wins::windows_snap_bar_enabled();
                 // SPI_SETDESKWALLPAPER or a general settings broadcast.
                 if matches!(what, 0 | 0x14) {
                     self.wallpaper();
@@ -796,7 +842,10 @@ impl App {
                 self.after(Tick::Display, 400);
             }
             // Wait for the last resolution and DPI message of a hot-plug burst.
-            Ev::Display => self.later(Tick::Display, 400),
+            Ev::Display => {
+                self.cancel_zones();
+                self.later(Tick::Display, 400);
+            }
             Ev::Resumed => {
                 self.wallpaper();
                 self.after(Tick::Display, 800);
@@ -809,6 +858,9 @@ impl App {
             Ev::Visible(on) => {
                 self.screen_time();
                 self.visible = on;
+                if !on {
+                    self.cancel_zones();
+                }
                 self.dirty |= topic::CLOCK;
             }
             Ev::Power => self.power(),
@@ -1000,7 +1052,30 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
+            Msg::Windows(wins::Change::MoveStart(h)) => {
+                self.cancel_zones();
+                if self.zones_allowed() {
+                    self.zone_drag = crate::snap::Drag::begin(h);
+                    if self.zone_drag.is_some() {
+                        self.after(Tick::Zones, 16);
+                    }
+                }
+            }
+            Msg::Windows(wins::Change::MoveEnd(h, pos)) => {
+                if self.zone_drag.as_ref().is_some_and(|d| d.window.handle == h) {
+                    if self.zones_allowed() && self.st.zones.is_some_and(|z| !self.covered.contains(&z.monitor)) {
+                        if let Some(drag) = self.zone_drag.take() {
+                            drag.finish(&self.st, &self.screens, pos);
+                        }
+                    }
+                    self.cancel_zones();
+                }
+                self.after(Tick::Windows, 40);
+            }
             Msg::Windows(wins::Change::Foreground) => {
+                if self.zone_drag.as_ref().is_some_and(|d| d.window.handle != wins::foreground()) {
+                    self.cancel_zones();
+                }
                 self.tray_foreground(false);
                 self.after(Tick::Windows, 40);
             }
@@ -1251,6 +1326,8 @@ impl App {
         }
     }
     fn build(&mut self, monitors: Vec<util::Monitor>) -> Result<()> {
+        self.cancel_zones();
+        self.st.displays = monitors.iter().map(crate::snap::Display::from).collect();
         self.screens.clear();
         for m in monitors {
             self.screens.push(Overlay::new(&self.gfx, &self.st, &m)?);
@@ -1529,6 +1606,9 @@ impl App {
         };
         if game != self.game {
             self.game = game;
+            if game {
+                self.cancel_zones();
+            }
             win::accept_folders((self.protected && !game && self.st.cfg.modules.folders).then_some(self.host));
             if game {
                 self.close(false);
@@ -1579,7 +1659,7 @@ impl App {
                 away,
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
-                middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
+                middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id) || self.st.zones.is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             });
             if s.side != side {
@@ -2448,6 +2528,21 @@ fn check_panel_motion(a: &mut App) -> Result<()> {
         a.settle();
         let strip = bounds()?;
         assert!(strip.bottom - strip.top < height);
+        let picker = crate::snap::Picker::example(&a.screens[0].m, a.screens[0].scale, &a.st.cfg.bar);
+        a.st.zones = Some(picker);
+        a.dirty = topic::ZONES;
+        a.settle();
+        assert_eq!(bounds()?.bottom - bounds()?.top, height);
+        assert!(a.screens[0].hit(&a.st, picker.bounds.cx(), picker.bounds.cy()).is_none(), "must not steal the active drag");
+        a.screens[0].check_zone_surfaces(&a.st, true);
+        a.event(Ev::Display);
+        a.cancel(Tick::Display);
+        a.settle();
+        a.screens[0].tick(later());
+        assert!(a.st.zones.is_none() && !a.waiting(Tick::Zones));
+        a.screens[0].check_zone_surfaces(&a.st, false);
+        assert_eq!(bounds()?, strip, "zone preview left a full-screen host behind");
+        println!("Window zones: {edge:?}, click-through, preview and display reset passed");
         a.motion = Motion::default();
         a.open(What::Home, Some(id), None);
         a.settle();

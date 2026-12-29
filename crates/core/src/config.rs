@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
 use crate::feeds::Town;
@@ -17,6 +17,8 @@ macro_rules! choice {
 }
 
 choice!(Edge { Bottom, Top });
+choice!(SnapMode { Top, Shift, Off });
+choice!(SnapLayout { All, Halves, WideFirst, WideLast, Thirds, Main, Quarters });
 choice!(FileGlass { Auto, Live, Matte });
 choice!(GlassPreset { Custom, Economy, Frosted, Liquid });
 
@@ -234,6 +236,9 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    pub snap: SnapMode,
+    /// Only explicit choices. An unrecognised display starts with all layouts.
+    pub snap_layouts: BTreeMap<String, SnapLayout>,
     pub order: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
@@ -455,6 +460,8 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            snap: SnapMode::Top,
+            snap_layouts: BTreeMap::new(),
             order: vec![Pill, Memory, Cpu, Tray, Ai, Status, Apps],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
@@ -616,6 +623,20 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn snap_preferences_follow_the_display_and_preserve_existing_profiles() {
+        let mut c = Config::parse("[bar]\nedge = 'top'\nlabels = true\n");
+        assert_eq!(c.bar.snap, SnapMode::Top);
+        assert!(c.bar.snap_layouts.is_empty());
+        c.bar.snap = SnapMode::Shift;
+        c.bar.snap_layouts.insert(r"\\?\DISPLAY#A".into(), SnapLayout::Thirds);
+        c.bar.snap_layouts.insert(r"\\?\DISPLAY#B".into(), SnapLayout::Quarters);
+        let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(saved.bar, c.bar);
+        assert_eq!(saved.bar.edge, Edge::Top);
+        assert!(saved.bar.labels);
+    }
+
     #[test]
     fn glass_presets_restore_manual_values_without_changing_permissions() {
         let mut cfg = Config::first_run();

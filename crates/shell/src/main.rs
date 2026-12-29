@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod acts;
 mod app;
@@ -19,6 +19,7 @@ mod pick;
 mod render;
 mod search;
 mod setup;
+mod snap;
 mod state;
 mod surface;
 mod take;

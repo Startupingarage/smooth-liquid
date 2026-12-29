@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! The bar: the islands and the pill at rest.
 use crate::state::*;
 use crate::ui::*;
@@ -288,7 +288,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
             }
-            let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
+            let now = format!("{}, {}, {} {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume), tr("Keyboard"), st.input_language.code());
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                 if !st.in_use.microphone.is_empty() {
                     f.icon(g::MIC, 13.0, c.warn);
@@ -307,6 +307,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.gap(3.0);
                     f.sized(&format!("{}%", b.percent), "88%", 12.5, 400, c.dim);
                 }
+                // A fixed slot keeps the clock and its hit target still for both two- and three-letter codes.
+                f.gap(8.0);
+                f.add(32.0, |ui, r| {
+                    let tag = st.input_language.code();
+                    let badge = r.center(32.0, 22.0);
+                    ui.p.fill(badge, 7.0, c.card);
+                    ui.center(tag, badge, if tag.len() > 2 { 10.5 } else { 12.0 }, 600, c.text);
+                });
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Calendar"), now, Act::Toggle(What::Calendar), &mut |f| {

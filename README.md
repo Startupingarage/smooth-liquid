@@ -2,11 +2,11 @@
 
 Плавающая панель задач для **Windows 11 x64** и **Windows 10 22H2 x64**. На панели есть меню «Пуск», управление музыкой, календарь и показатели системы. Зеленая папка открывает встроенный файловый менеджер RustyFiles.
 
-**[Скачать Smooth Liquid 0.5.16 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.16/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.16) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.16/SHA256SUMS.txt)
+**[Скачать Smooth Liquid 0.5.17 для Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.17/Smooth-Liquid-Setup.exe)** · [Что нового](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.17) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.17/SHA256SUMS.txt)
 
 Для установки нужен только **Smooth-Liquid-Setup.exe** (60 МБ). Все модули уже внутри. Права администратора и учетная запись GitHub не требуются.
 
-> **Windows 10** · Нужна версия 22H2 x64 (сборка 19045). Нажмите **Win+R**, введите `winver` и нажмите **Enter**, чтобы проверить номер сборки. При первом запуске выберите **Попробовать без установки**. Режим совместимости проверен на Windows 11. Проверка на самой Windows 10 пока впереди.
+> **Windows 10** · Нужна версия 22H2 x64 (сборка 19045). Нажмите **Win+R**, введите `winver` и нажмите **Enter**, чтобы проверить номер сборки. При первом запуске выберите **Попробовать без установки**. Установку, запуск, смену языка ввода, размещение окон и открытие файловых менеджеров по Win+E проверили на Windows 10 Enterprise Evaluation 22H2 x64 (19045.2006) в виртуальной машине с одним экраном.
 
 <a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4">
   <picture>
@@ -19,7 +19,7 @@
 
 ## Установка и первый запуск
 
-1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.16/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
+1. [Скачайте установщик](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.17/Smooth-Liquid-Setup.exe). Если запущен оригинальный Smooth, выйдите из него через меню панели.
 2. Запустите EXE. В режиме **Попробовать без установки** панель задач Windows и ее сочетания клавиш остаются на месте.
 3. Для постоянной работы выберите **Установить и запустить**. Если уже пробуете программу, сначала закройте пробную версию и снова откройте EXE. Ярлык **Smooth Liquid** появится в меню «Пуск».
 
@@ -38,15 +38,24 @@
 Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
 ```
 
-Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.16/SHA256SUMS.txt).
+Сравните результат со строкой **Smooth-Liquid-Setup.exe** в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.17/SHA256SUMS.txt).
 
 </details>
 
-## Что нового в 0.5.16
+## Что нового в 0.5.17
 
-Контекстное меню, вложенные списки и подсказки **RustyFiles** получили полупрозрачный матовый фон. Полосы и текст за меню больше не загибаются у его краев. У основного окна сохраняются выбранные в Liquid тонировка и преломление.
+**Язык ввода рядом с часами.** Индикатор показывает раскладку активного окна, например RU, EN или DE. Когда вы переключаете язык или переходите в другое приложение, часы остаются на месте.
 
-Если RustyFiles был открыт во время обновления, дождитесь завершения операций с файлами, закройте его окна и снова откройте зеленую папку на панели.
+**Зоны окон.** Возьмите окно за заголовок и доведите указатель до самого верха экрана, вне углов. Значки панели на время уступят место схемам. Наведите указатель на ячейку, дождитесь подсветки области и отпустите кнопку мыши. Нажмите Esc, чтобы отменить выбор. При обычном переносе окна меню остается закрытым.
+
+<p>
+  <a href="docs/zones.png"><img src="docs/zones.png" width="54%" alt="Шесть схем размещения окон. Выбрана левая область шириной в две трети экрана."></a>
+  <a href="docs/input-language.png"><img src="docs/input-language.png" width="44%" alt="Текущая раскладка RU рядом с датой и временем."></a>
+</p>
+
+- В разделе **Настройки → Панель → Зоны окон** можно оставить все шесть схем, выбрать одну для каждого монитора или отключить зоны. Для вертикального экрана схемы поворачиваются.
+- На **Windows 10** для вызова с верхнего края выберите режим **Сверху**. В режиме **Shift** удерживайте эту клавишу при переносе окна.
+- На **Windows 11** при включенной системной полоске используйте **Shift**. Чтобы вызывать Liquid с верхнего края, откройте **Параметры Windows → Система → Многозадачность → Прикрепить окна** и снимите только флажок показа макетов при перетаскивании окна к верхней части экрана. В Liquid выберите **Сверху**. Установщик сохраняет ваши параметры Windows.
 
 [Изменения в предыдущих версиях](CHANGES.md)
 
@@ -165,14 +174,16 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ## English
 
-[Download Smooth Liquid 0.5.16 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.16/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.16/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
+[Download Smooth Liquid 0.5.17 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.17/Smooth-Liquid-Setup.exe) · [Checksums](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.17/SHA256SUMS.txt) · [Watch the 0.5.9 demo](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.9/Smooth-Liquid.mp4) · [Build instructions](BUILDING.md)
 
-**0.5.16** gives RustyFiles context menus, submenus and tooltips a translucent frosted background without edge distortion. The main window keeps its glass settings. If RustyFiles was open during the update, finish any file transfers, close its windows and reopen it from the green folder on the bar.
+**0.5.17** shows the active window’s input language next to the clock. Drag a window by its title bar until the pointer touches the top edge away from the corners. Choose a tile and release when the target area is highlighted. Press Esc to cancel. Choose from six layouts per display under **Settings → Bar → Window zones**.
+
+If the Windows 11 Snap bar is enabled, hold **Shift** while dragging to use Liquid zones. To use the top edge, clear only the option to show Snap layouts when dragging a window to the top of the screen under **System → Multitasking → Snap windows**. Liquid leaves your Windows preferences unchanged.
 
 **Automatic updates** from GitHub Releases are enabled for new profiles. Existing profiles keep their current settings. To change either switch, open **Settings → Updates**. Trial sessions require manual installation.
 
 Smooth Liquid is an independent fork of Smooth. The unsigned installer includes RustyFiles and runs without administrator privileges. Quit any running copy of the original Smooth. Choose **Try without installing** or **Install and start**. To restore the Windows taskbar, right-click the clock and choose **Quit**.
 
-Windows 11 x64 supports live refraction. Windows 10 22H2 x64 (build 19045) uses the desktop background without capturing windows. RustyFiles uses a matte or solid background. Compatibility mode has been tested on Windows 11 only. Try it without installing first on Windows 10.
+Windows 11 x64 supports live refraction. Windows 10 22H2 x64 (build 19045) uses the desktop background without capturing windows. RustyFiles uses a matte or solid background. We tested installation, launch, input language switching, window zones and Win+E on a single-display Windows 10 Enterprise Evaluation 22H2 x64 virtual machine (19045.2006).
 
 The green folder opens RustyFiles. Press **Ctrl+Shift+D** for two panes or **Space** to preview a file. If you upgraded with RustyFiles open, finish any file operations and reopen it once from the green folder. Changes to the theme, accent, font and tint then apply while the window stays open.

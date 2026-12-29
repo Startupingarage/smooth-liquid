@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 // Smooth Liquid. Modified by Startupingarage on 2026-12-26. See CHANGES.md.
 //! Draws any view into a file, without touching the screen: `smooth --render home out.png`.
 //! Used to look at the interface while working on it, and for the pictures in the docs.
@@ -93,6 +93,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "status" => What::Island(Island::Status),
+        "zones" => {
+            let m = os::util::Monitor { id: 1, name: String::new(), x: 0, y: 0, w: 1920, h: 1080, scale: 1.0, primary: true };
+            st.zones = Some(crate::snap::Picker::example(&m, m.scale, &st.cfg.bar));
+            What::Zones
+        }
         "home" => What::Home,
         "ram-choose" | "ram-confirm" | "ram-empty" => {
             use crate::mem_review::{Choice, Review};
@@ -566,6 +572,14 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, polish: false, accent: None });
+    st.displays = vec![crate::snap::Display { id: 1, key: "wide".into(), width: 1920, height: 1080 }, crate::snap::Display { id: 2, key: "tall".into(), width: 1200, height: 1920 }];
+    st.input_language.set(if smooth_core::i18n::russian() {
+        0x0419
+    } else if smooth_core::i18n::polish() {
+        0x0415
+    } else {
+        0x0409
+    });
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();

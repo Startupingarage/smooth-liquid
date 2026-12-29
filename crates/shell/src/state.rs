@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-28. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
@@ -46,6 +46,7 @@ pub enum What {
     Carried(isize),
     Menu(Menu),
     Tip(String),
+    Zones,
     Settings(Page),
     Welcome(u8),
 }
@@ -354,6 +355,10 @@ pub struct State {
     pub accent: Color,
     /// Local time in seconds.
     pub now: i64,
+    pub windows_snap_bar: bool,
+    pub input_language: os::keys::InputLanguage,
+    pub displays: Vec<crate::snap::Display>,
+    pub zones: Option<crate::snap::Picker>,
     pub user: String,
 
     pub apps: Vec<os::apps::App>,
@@ -452,6 +457,10 @@ impl State {
             look,
             accent,
             now,
+            windows_snap_bar: os::wins::windows_snap_bar_enabled(),
+            input_language: os::keys::InputLanguage::current(),
+            displays: Vec::new(),
+            zones: None,
             user: String::new(),
             apps: vec![],
             wins: vec![],

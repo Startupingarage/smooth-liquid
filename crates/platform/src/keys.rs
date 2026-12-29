@@ -1,4 +1,4 @@
-// Smooth Liquid. Added by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! The keys the shell answers instead of Windows. The hook has a thread to itself: whatever the
 //! rest of the program does, typing stays immediate.
 use crate::Post;
@@ -435,5 +435,82 @@ mod tests {
         let off = On { win: false, alt_tab: false, volume: false, clips: false, files: false, switching: false };
         let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
+    }
+}
+
+/// The language of the thread that owns the focused control, not the shell thread.
+#[derive(Default)]
+pub struct InputLanguage {
+    id: u16,
+    code: String,
+}
+
+impl InputLanguage {
+    pub fn current() -> Self {
+        let mut language = Self::default();
+        language.refresh();
+        language
+    }
+
+    pub fn code(&self) -> &str {
+        if self.code.is_empty() {
+            "–"
+        } else {
+            &self.code
+        }
+    }
+
+    pub fn refresh(&mut self) -> bool {
+        unsafe {
+            let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+            let focus = if GetGUIThreadInfo(0, &mut info).is_ok() && !info.hwndFocus.is_invalid() { info.hwndFocus } else { GetForegroundWindow() };
+            if focus.is_invalid() {
+                return false;
+            }
+            let thread = GetWindowThreadProcessId(focus, None);
+            thread != 0 && self.set(GetKeyboardLayout(thread).0 as u16)
+        }
+    }
+
+    // The low word of an HKL is a LANGID. Resolve it only on a change.
+    // No focus during a window transition must not flash the shell's own layout.
+    pub fn set(&mut self, id: u16) -> bool {
+        use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SISO639LANGNAME};
+        if id == 0 || id == self.id {
+            return false;
+        }
+        let mut buf = [0; 8];
+        let n = unsafe { GetLocaleInfoW(u32::from(id), LOCALE_SISO639LANGNAME, Some(&mut buf)) };
+        let mut next = if (3..=4).contains(&n) { String::from_utf16_lossy(&buf[..n as usize - 1]) } else { String::new() };
+        next.make_ascii_uppercase();
+        self.id = id;
+        if self.code == next {
+            return false;
+        }
+        self.code = next;
+        true
+    }
+}
+
+#[cfg(test)]
+mod input_language_tests {
+    use super::InputLanguage;
+
+    #[test]
+    fn resolves_windows_languages_and_preserves_input_during_focus_changes() {
+        let mut lang = InputLanguage::default();
+        assert!(lang.set(0x0419));
+        assert_eq!(lang.code(), "RU");
+        assert!(!lang.set(0x0419));
+        assert!(!lang.set(0));
+        assert_eq!(lang.code(), "RU");
+        assert!(lang.set(0x0409));
+        assert_eq!(lang.code(), "EN");
+        assert!(!lang.set(0x0809));
+        assert_eq!(lang.code(), "EN");
+        for (id, tag) in [(0x0407, "DE"), (0x0415, "PL"), (0x0411, "JA"), (0x0422, "UK"), (0x0464, "FIL")] {
+            assert!(lang.set(id));
+            assert_eq!(lang.code(), tag);
+        }
     }
 }

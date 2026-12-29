@@ -1,4 +1,4 @@
-// Smooth Liquid. Added by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
 //! Open windows: which there are, whose they are, and what can be done with them.
 use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
 use crate::Post;
@@ -214,6 +214,144 @@ pub struct Landing {
 fn from(r: RECT) -> Rect {
     rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32)
 }
+// Account for the invisible resize border when aligning the visible edges.
+fn frame_edges(w: HWND, r: RECT) -> [f32; 4] {
+    let mut q = RECT::default();
+    if unsafe { DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32) }.is_ok() {
+        [q.left - r.left, q.top - r.top, r.right - q.right, r.bottom - q.bottom].map(|e| e.max(0) as f32)
+    } else {
+        [0.0; 4]
+    }
+}
+
+/// Snapshot the user's top-edge Snap bar preference once per drag. The
+/// checkbox for hovering the maximize button is a separate Windows feature.
+pub fn windows_snap_bar_enabled() -> bool {
+    crate::util::win11() && crate::util::reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "EnableSnapBar") != Some(0)
+}
+
+/// Read the work area on demand. A taskbar can move during the drag.
+pub fn work_area(monitor: isize) -> Option<Rect> {
+    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { GetMonitorInfoW(HMONITOR(monitor as _), &mut i) }.as_bool().then(|| from(i.rcWork))
+}
+
+/// Prefer the monitor interface to the adapter's transient DISPLAY number.
+pub fn display_key(name: &str) -> String {
+    let driver = HSTRING::from(name);
+    let mut device = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+    if unsafe { EnumDisplayDevicesW(&driver, 0, &mut device, EDD_GET_DEVICE_INTERFACE_NAME) }.as_bool() && device.DeviceID[0] != 0 {
+        return text(&device.DeviceID);
+    }
+    name.to_owned()
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MoveWindow {
+    pub handle: isize,
+    thread: u32,
+    pid: u32,
+}
+
+impl MoveWindow {
+    /// Only a direct manipulation of a foreground, resizable application window.
+    pub fn begin(h: isize) -> Option<Self> {
+        unsafe {
+            let w = hwnd(h);
+            let mut pid = 0;
+            let thread = GetWindowThreadProcessId(w, Some(&mut pid));
+            if thread == 0 || pid == GetCurrentProcessId() || GetAncestor(w, GA_ROOTOWNER) != w || cloaked(w) {
+                return None;
+            }
+            if matches!(class(w).as_str(), "WorkerW" | "Progman" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "MultitaskingViewFrame") {
+                return None;
+            }
+            let ex = WINDOW_EX_STYLE(GetWindowLongW(w, GWL_EXSTYLE) as u32);
+            if overlay_style(ex) || ex.contains(WS_EX_TOOLWINDOW) || fullscreen(h).is_some() {
+                return None;
+            }
+            let target = Self { handle: h, thread, pid };
+            target.bounds()?;
+            Some(target)
+        }
+    }
+
+    /// Revalidate the identity at drop, even if an HWND has been reused.
+    fn rect(self) -> Option<RECT> {
+        unsafe {
+            let w = hwnd(self.handle);
+            let mut pid = 0;
+            if GetForegroundWindow() != w || GetWindowThreadProcessId(w, Some(&mut pid)) != self.thread || pid != self.pid {
+                return None;
+            }
+            let style = WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32);
+            if !style.contains(WS_VISIBLE | WS_THICKFRAME) || (style & (WS_DISABLED | WS_CHILD | WS_MINIMIZE)).0 != 0 {
+                return None;
+            }
+            let mut r = RECT::default();
+            GetWindowRect(w, &mut r).ok()?;
+            Some(r)
+        }
+    }
+
+    pub fn bounds(self) -> Option<Rect> {
+        self.rect().map(from)
+    }
+
+    pub fn in_move_loop(self) -> bool {
+        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        unsafe { GetGUIThreadInfo(self.thread, &mut info) }.is_ok() && info.hwndMoveSize == hwnd(self.handle)
+    }
+
+    pub fn place(self, monitor: isize, seen: Rect) -> bool {
+        let Some(r) = self.rect() else { return false };
+        // A maximised window can restore during the drag. Never override
+        // a native maximise or a full-screen transition on mouse-up.
+        if unsafe { IsZoomed(hwnd(self.handle)) }.as_bool() || fullscreen(self.handle).is_some() {
+            return false;
+        }
+        place_in_zone(self.handle, r, monitor, seen)
+    }
+}
+
+fn monitor_dpi(m: HMONITOR) -> u32 {
+    let (mut x, mut y) = (96, 96);
+    let _ = unsafe { GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y) };
+    x.max(1)
+}
+
+fn place_in_zone(h: isize, r: RECT, monitor: isize, seen: Rect) -> bool {
+    let Some(work) = work_area(monitor) else { return false };
+    if seen.x < work.x || seen.y < work.y || seen.right() > work.right() || seen.bottom() > work.bottom() || seen.w <= 0.0 || seen.h <= 0.0 {
+        return false;
+    }
+    let w = hwnd(h);
+    let mut edges = frame_edges(w, r);
+    // A wide window can still be mostly on its old screen when dropped.
+    // The resize frame is a system metric, not a linear multiple of DPI.
+    unsafe {
+        let old = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+        let new = HMONITOR(monitor as _);
+        if old != new {
+            let from = monitor_dpi(old);
+            let to = monitor_dpi(new);
+            if from != to {
+                let frame = |dpi| GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                let (before, after) = (frame(from) as f32, frame(to) as f32);
+                for edge in &mut edges {
+                    if *edge > 0.0 && *edge <= before {
+                        let visible = ((before - *edge) * to as f32 / from as f32).round();
+                        *edge = (after - visible).max(0.0);
+                    }
+                }
+            }
+        }
+    }
+    let [l, t, r, b] = edges;
+    let place = rect(seen.x - l, seen.y - t, seen.w + l + r, seen.h + t + b);
+    move_to(h, &Landing { monitor, seen, place, maximized: false })
+}
+
 /// Where window `h` goes when it is dropped at that point of the desktop. A maximised one stays
 /// maximised and a full-screen one full-screen, so on the screen they are on they go nowhere.
 /// Others keep their size.
@@ -225,11 +363,6 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
         let info = |m: HMONITOR| {
             let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
             GetMonitorInfoW(m, &mut i).as_bool().then_some(i)
-        };
-        let dpi = |m: HMONITOR| {
-            let (mut x, mut y) = (96, 96);
-            let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
-            x as f32
         };
         let (was, to) = (MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST));
         let (old, new) = (info(was)?, info(to)?);
@@ -248,12 +381,9 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
                 let all = from(new.rcMonitor);
                 return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized });
             }
-            let mut q = RECT::default();
-            if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
-                edges = [q.left - r.left, q.top - r.top, r.right - q.right, r.bottom - q.bottom].map(|e| e.max(0) as f32);
-            }
+            edges = frame_edges(w, r);
         }
-        let k = dpi(to) / dpi(was);
+        let k = monitor_dpi(to) as f32 / monitor_dpi(was) as f32;
         let [l, t, r, b] = edges;
         let seen = land(((place.w - l - r) * k, (place.h - t - b) * k), (x as f32, y as f32), from(new.rcWork));
         let place = rect(seen.x - l * k, seen.y - t * k, seen.w + (l + r) * k, seen.h + (t + b) * k);
@@ -448,6 +578,9 @@ pub fn listed_game(exe: &str) -> bool {
 pub enum Change {
     /// Something appeared, disappeared, moved between desktops, was dropped somewhere or minimised.
     List,
+    /// Start/end of a Windows move or resize loop. Capture release position on the event thread.
+    MoveStart(isize),
+    MoveEnd(isize, (i32, i32)),
     /// Another process took the foreground.
     Foreground,
     /// The window in front moved or changed size; only with `FOLLOW`.
@@ -480,7 +613,8 @@ pub fn watch(post: Post<Change>) {
                 Change::Foreground
             }
             // It may be on another screen now, which changes the list.
-            EVENT_SYSTEM_MOVESIZEEND => Change::List,
+            EVENT_SYSTEM_MOVESIZESTART => Change::MoveStart(id(h)),
+            EVENT_SYSTEM_MOVESIZEEND => Change::MoveEnd(id(h), crate::util::cursor()),
             EVENT_OBJECT_LOCATIONCHANGE => {
                 let now = Instant::now();
                 if unsafe { GetAncestor(h, GA_ROOT) } != h || MOVED.get().is_some_and(|t| now - t < MOVES) {
@@ -529,7 +663,7 @@ pub fn watch(post: Post<Change>) {
         for (a, b) in [
             (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
             (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
-            (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
+            (EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND),
             (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
             (EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW),
         ] {
@@ -572,6 +706,36 @@ pub fn describe(exe: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "uses a disposable native window on an isolated Windows desktop"]
+    fn native_zones_match_visible_bounds() -> Result<()> {
+        assert!(std::env::var_os("SMOOTH_TEST").is_some());
+        unsafe {
+            let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let w = CreateWindowExW(WS_EX_NOACTIVATE, w!("Static"), w!("Liquid layout test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 200, 180, 640, 400, None, None, None, None)?;
+            let displays = crate::util::monitors();
+            assert!(!displays.is_empty());
+            for m in displays.iter().rev().chain(displays.iter()) {
+                let work = work_area(m.id).unwrap();
+                let left = (work.w / 2.0).round();
+                let y = work.y + (70.0 * m.scale).round();
+                for zone in [rect(work.x, y, left, work.bottom() - y), rect(work.x + left, y, work.w - left, work.bottom() - y)] {
+                    let mut r = RECT::default();
+                    GetWindowRect(w, &mut r)?;
+                    assert!(!place_in_zone(id(w), r, m.id, zone.offset(0.0, work.h)));
+                    assert!(place_in_zone(id(w), r, m.id, zone));
+                    DwmFlush()?;
+                    let mut q = RECT::default();
+                    DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32)?;
+                    println!("native zone at {}%: {:?} -> {:?}", m.scale * 100.0, zone, from(q));
+                    assert_eq!(from(q), zone);
+                }
+            }
+            DestroyWindow(w)?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_program_windows_never_saw_as_a_game_is_not_listed() {
