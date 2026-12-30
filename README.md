@@ -5,7 +5,7 @@
 Нажмите на левую капсулу с приветствием или названием трека, чтобы открыть главную панель. Здесь можно запустить таймер, отметить задачу или найти текст в истории буфера обмена. Значок папки рядом с «Пуском» открывает **RustyFiles**. В нем можно открыть две папки рядом, сверить их и скопировать только недостающие файлы.
 
 <p align="center">
-  <strong><a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid-Setup.exe">Скачать 0.5.22 для Windows x64</a></strong>　·
+  <strong><a href="https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.23/Smooth-Liquid-Setup.exe">Скачать 0.5.23 для Windows x64</a></strong>　·
   <a href="#первый-запуск">Попробовать без установки</a>　·
   <a href="#оглавление">Оглавление</a>　·
   <a href="#english">English</a>
@@ -128,7 +128,7 @@
 
 **Попробуйте на двух папках.** Откройте первую, нажмите <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd> и перейдите к копии во второй панели. Пути и содержимое обеих папок видны одновременно. Клавиша <kbd>F6</kbd> переключает активную сторону.
 
-**[Скачать расширенный обзор · 50 секунд](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid.mp4)** — от сравнения двух папок до готовой подборки файлов для отправки.
+**[Скачать расширенный обзор · 50 секунд](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.23/Smooth-Liquid.mp4)** — от сравнения двух папок до готовой подборки файлов для отправки.
 
 ### Проверить, каких файлов не хватает в копии
 
@@ -566,7 +566,7 @@ Steam перестал скачивать данные. Возможно, он �
 
 ## Оформление
 
-**В версии 0.5.22** кнопки управления окном встроены в шапку настроек. Углы скруглены в Windows 10 и 11. При разворачивании окно занимает рабочую область целиком. Цвета можно примерить до сохранения. В Windows 10 у фона панели появился отдельный ползунок прозрачности.
+**Начиная с 0.5.22** кнопки управления окном встроены в шапку настроек. Углы скруглены в Windows 10 и 11. При разворачивании окно занимает рабочую область целиком. Цвета можно примерить до сохранения. В Windows 10 у фона панели появился отдельный ползунок прозрачности.
 
 <details>
 <summary><strong>Переместить настройки и оставить открытыми</strong>　·　8 с</summary>
@@ -698,7 +698,7 @@ Steam перестал скачивать данные. Возможно, он �
 
 ## Первый запуск
 
-1. Скачайте **[Smooth-Liquid-Setup.exe](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid-Setup.exe)**. Размер файла — 55,7 МиБ. Все модули уже внутри. Учетная запись GitHub и права администратора не нужны. Если запущен оригинальный Smooth, сначала выйдите из него через меню панели.
+1. Скачайте **[Smooth-Liquid-Setup.exe](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.23/Smooth-Liquid-Setup.exe)**. Размер файла — 55,7 МиБ. Все модули уже внутри. Учетная запись GitHub и права администратора не нужны. Если запущен оригинальный Smooth, сначала выйдите из него через меню панели.
 2. Выберите **Попробовать без установки**, чтобы посмотреть интерфейс. Панель задач Windows, открытие папок и системные сочетания клавиш останутся на месте.
 3. Для постоянной работы выберите **Установить и запустить**. Если уже пробуете Liquid, закройте пробную версию и снова откройте EXE. Ярлык появится в меню «Пуск».
 
@@ -713,11 +713,11 @@ Steam перестал скачивать данные. Возможно, он �
 Get-FileHash .\Smooth-Liquid-Setup.exe -Algorithm SHA256
 ```
 
-Сравните полученное значение со строкой установщика в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/SHA256SUMS.txt). Если значения различаются, не запускайте файл. Установщик пока без цифровой подписи издателя.
+Сравните полученное значение со строкой установщика в [SHA256SUMS.txt](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.23/SHA256SUMS.txt). Если значения различаются, не запускайте файл. Установщик пока без цифровой подписи издателя.
 
 </details>
 
-[Что входит в выпуск 0.5.22](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.22)　·　[Контрольная сумма](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/SHA256SUMS.txt)　·　[История изменений](CHANGES.md)
+[Что входит в выпуск 0.5.23](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.23)　·　[Контрольная сумма](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.23/SHA256SUMS.txt)　·　[История изменений](CHANGES.md)
 
 [↑ К оглавлению](#оглавление)
 
@@ -810,7 +810,7 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ## English
 
-**[Download Smooth Liquid 0.5.22 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid-Setup.exe)** · [Download the 16-second overview](docs/smooth-liquid.mp4?raw=true) (MP4, Russian UI and captions) · [RustyFiles walkthrough](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid.mp4) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/SHA256SUMS.txt)
+**[Download Smooth Liquid 0.5.23 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.23/Smooth-Liquid-Setup.exe)** · [Download the 16-second overview](docs/smooth-liquid.mp4?raw=true) (MP4, Russian UI and captions) · [RustyFiles walkthrough](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.23/Smooth-Liquid.mp4) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.23/SHA256SUMS.txt)
 
 Smooth Liquid is a customizable taskbar for Windows 10 22H2 and Windows 11. Pin it to the top or bottom of your screen and match the glass and accent color to your wallpaper. Use [Start](docs/demos/launcher.mp4?raw=true) to find an app, [recover a copied line](docs/demos/clipboard.mp4?raw=true) or [snap a window into place](docs/demos/zones.mp4?raw=true) (short MP4 downloads with Russian labels). The interface is available in English, Russian and Polish.
 
@@ -825,7 +825,9 @@ The folder next to Start opens [RustyFiles](#rustyfiles), the included file mana
 
 **Measured on a Windows 10 virtual machine.** With both apps open and the cache warm, RustyFiles copied 2,000 files of 4 KiB each in 2.90 s versus 4.08 s for File Explorer. Explorer copied one 128 MiB file in 105 ms versus 169 ms for RustyFiles. These are medians from eight pairs per task on a single volume. [Method](docs/benchmarks.md) · [Raw timings](docs/measurements/0.5.22.csv) · [Check the numbers](docs/measurements/verify.py)
 
-**New in 0.5.22.** Drag Settings by the page title. Double-click it to maximize the window or restore its size. Settings has rounded corners on Windows 10 and 11 unless maximized. The controls sit in the same header as the page title.
+**New in 0.5.23.** Liquid can now keep running when you close the terminal that launched it. If Windows prevents the recovery process from running independently, the Windows taskbar stays visible.
+
+**Settings.** Drag Settings by the page title. Double-click it to maximize the window or restore its size. Settings has rounded corners on Windows 10 and 11 unless maximized. The controls sit in the same header as the page title.
 
 In **Appearance**, select **+** and try the color wheel, brightness slider or a HEX or RGB value. The bar and controls show the result immediately. **Apply** saves the color and shares it with RustyFiles. **Cancel** or **Esc** restores the previous color. The swatch shows the exact RGB value. Controls may use a lighter or darker shade to stay legible.
 
@@ -842,6 +844,6 @@ Windows 11 supports live window refraction. On Windows 10 you can adjust the tas
 
 Smooth Liquid — независимая модификация [Smooth 0.5.0](https://github.com/fursonek/smooth/tree/42bcc18a8b64c7e0c5b82c5d0191aff53a04daea). Версия RustyFiles для Liquid собирается из закрепленной ревизии с [изменениями оформления](tools/rustyfiles). В 16-секундном обзоре показаны интерфейс Liquid с демонстрационными данными и [снимки окон RustyFiles](tools/tour). Для отдельных роликов использованы тестовые файлы. Сцена Steam показывает демонстрационные данные. Ролики с замерами сняты отдельно от основной серии тестов.
 
-[Сборка и тестирование](BUILDING.md) · [Исходники 0.5.22](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid-0.5.22-source.zip) · [GPL-3.0-only](LICENSE) · [Сторонние компоненты](THIRD-PARTY-NOTICES.txt)
+[Сборка и тестирование](BUILDING.md) · [Исходники 0.5.23](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.23/Smooth-Liquid-0.5.23-source.zip) · [GPL-3.0-only](LICENSE) · [Сторонние компоненты](THIRD-PARTY-NOTICES.txt)
 
 [↑ К оглавлению](#оглавление)

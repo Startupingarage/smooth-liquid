@@ -800,7 +800,7 @@ To use the same picture at sign-in, enable the sign-in background in Windows loc
 Minimize = Свернуть
 Maximize = Развернуть
 Restore window = Восстановить окно
-Drag Settings by the page title = Перетащите окно за название раздела
-Preview the accent as you pick it = Примерьте цвет прямо на панели
 Bar transparency = Прозрачность панели
 Show windows through the bar. Icons and text stay opaque. = Сквозь панель видны окна. Текст и значки остаются четкими.
+Liquid can stay open after the terminal closes = Панель Liquid работает и после закрытия терминала
+Windows keeps its taskbar if protection is unavailable = Если вернуть панель Windows нельзя, Liquid ее не скроет

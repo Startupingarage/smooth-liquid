@@ -800,7 +800,7 @@ To use the same picture at sign-in, enable the sign-in background in Windows loc
 Minimize = Minimalizuj
 Maximize = Maksymalizuj
 Restore window = Przywróć okno
-Drag Settings by the page title = Przeciągnij okno za tytuł sekcji
-Preview the accent as you pick it = Zobacz kolor na pasku przed zapisaniem
 Bar transparency = Przezroczystość paska
 Show windows through the bar. Icons and text stay opaque. = Przez pasek widać okna. Tekst i ikony pozostają wyraźne.
+Liquid can stay open after the terminal closes = Panel Liquid może działać po zamknięciu terminala
+Windows keeps its taskbar if protection is unavailable = Bez ochrony pasek zadań Windows pozostaje widoczny

@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-30. See CHANGES.md.
 //! Small local illustrations for the installed build and plain-text release notes.
 //! No external files, new timers or additional release requests.
 use crate::state::{Act, Page, State, What};
@@ -29,8 +29,8 @@ const COUNT: usize = 2;
 
 fn local(i: usize) -> (Art, &'static str, Page) {
     match i % COUNT {
-        0 => (Art::Window, tr("Drag Settings by the page title"), Page::General),
-        _ => (Art::Color, tr("Preview the accent as you pick it"), Page::Look),
+        0 => (Art::Dock, tr("Liquid can stay open after the terminal closes"), Page::Bar),
+        _ => (Art::Window, tr("Windows keeps its taskbar if protection is unavailable"), Page::General),
     }
 }
 pub fn art(text: &str) -> Art {

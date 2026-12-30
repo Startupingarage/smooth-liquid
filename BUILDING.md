@@ -4,7 +4,7 @@
 
 ## Инструменты
 
-- Rust stable для x86_64 Windows и Cargo. При подготовке версии 0.5.22 использовался Rust 1.101.0, целевая платформа `x86_64-pc-windows-gnu`.
+- Rust stable для x86_64 Windows и Cargo. При подготовке версии 0.5.23 использовался Rust 1.101.0, целевая платформа `x86_64-pc-windows-gnu`.
 - Для MSVC нужны инструменты сборки C++ и Windows SDK с компилятором ресурсов `rc.exe`. Команды запускаются в Developer PowerShell.
 - Для GNU нужны MinGW-w64 и `windres.exe` в PATH. Если используется автономный Rust GNU без препроцессора C, передайте `-StandaloneGnu`. В таком режиме скрипт собирает [небольшой адаптер](tools/smooth-windres.rs) для полностью сформированного файла ресурсов.
 - При первой сборке Cargo загружает зависимости по файлу `Cargo.lock` рабочего пространства Liquid. Скрипт [Prepare-Modules.ps1](tools/Prepare-Modules.ps1) загружает fd и dust, сверяет SHA-256 архивов и EXE. После проверки утилиты сжимаются в формате DEFLATE. При извлечении программа проверяет размер и хеш каждого EXE.
@@ -171,7 +171,7 @@ try {
 
 ## Примеры из README
 
-[Обзор Smooth Liquid](docs/smooth-liquid.mp4) длится 16 секунд. На странице он воспроизводится как [зацикленный WebP](docs/smooth-liquid.webp). Если в системе включено ограничение движения, браузер показывает [первый кадр](docs/smooth-liquid-still.webp). В [выпуске 0.5.22](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.22) остается отдельный 50-секундный ролик о RustyFiles.
+[Обзор Smooth Liquid](docs/smooth-liquid.mp4) длится 16 секунд. На странице он воспроизводится как [зацикленный WebP](docs/smooth-liquid.webp). Если в системе включено ограничение движения, браузер показывает [первый кадр](docs/smooth-liquid-still.webp). В [выпуске 0.5.23](https://github.com/Startupingarage/smooth-liquid/releases/tag/v0.5.23) остается отдельный 50-секундный ролик о RustyFiles.
 
 Для каждого из 33 примеров в [docs/demos](docs/demos) есть три файла с одним именем. MP4 содержит запись с подсказками в H.264 без звука при 24 кадрах/с. WebP с тем же именем показывает действие прямо на странице, а файл с окончанием `-still.webp` содержит один кадр. Карточку Steam показывает тестовая сцена. Остальные примеры записаны в Windows 10 с тестовыми файлами. [Измерения времени](docs/benchmarks.md) проводились отдельно от записи экрана.
 
