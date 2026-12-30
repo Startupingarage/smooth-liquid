@@ -1,30 +1,76 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
-//! A second, tiny process that waits for the first one to end. However that happens, the
-//! Windows taskbar comes back.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-30. See CHANGES.md.
+//! Keep the desktop independent of short-lived launchers and restore the
+//! Windows taskbar when the UI exits or stops responding.
 use smooth_platform::{taskbar, util};
 use std::os::windows::process::CommandExt;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 use windows::core::HSTRING;
 use windows::Win32::Foundation::*;
+use windows::Win32::System::JobObjects::*;
 use windows::Win32::System::Threading::*;
 
 /// What a program that has panicked ends with.
 pub const PANIC: u32 = 101;
 
-fn spawn(how: &str, pid: u32) {
+// A console process group does not isolate a taskbar from a launcher's
+// kill-on-close job. Query at startup, never in the heartbeat.
+fn job_limits() -> JOB_OBJECT_LIMIT {
+    let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    unsafe {
+        let ptr = std::ptr::addr_of_mut!(info).cast();
+        if QueryInformationJobObject(None, JobObjectExtendedLimitInformation, ptr, size_of_val(&info) as u32, None).is_err() {
+            return JOB_OBJECT_LIMIT(0);
+        }
+    }
+    info.BasicLimitInformation.LimitFlags
+}
+
+const DETACHED: u32 = DETACHED_PROCESS.0 | CREATE_NEW_PROCESS_GROUP.0;
+
+fn independent_flags(limits: JOB_OBJECT_LIMIT) -> Option<u32> {
+    if !limits.contains(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) {
+        return None;
+    }
+    if limits.contains(JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK) {
+        Some(DETACHED)
+    } else if limits.contains(JOB_OBJECT_LIMIT_BREAKAWAY_OK) {
+        Some(DETACHED | CREATE_BREAKAWAY_FROM_JOB.0)
+    } else {
+        None
+    }
+}
+
+/// Only for interactive starts of the installed executable. The existing
+/// --portable entry runs the UI directly, so nested jobs cannot cause a loop.
+pub fn launch_independent(exe: &std::path::Path) -> bool {
+    if std::env::var_os("SMOOTH_TEST").is_some() {
+        return false;
+    }
+    let Some(flags) = independent_flags(job_limits()) else { return false };
+    let Some(home) = exe.parent() else { return false };
+    Command::new(exe).arg("--portable").current_dir(home).creation_flags(flags).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
+}
+
+fn spawn(how: &str, pid: u32, flags: u32) {
     if let Ok(exe) = std::env::current_exe() {
-        // Its own process group, so closing a console does not take it along.
-        let _ = Command::new(exe).args([how, &pid.to_string()]).creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn();
+        let _ = Command::new(exe).args([how, &pid.to_string()]).creation_flags(flags).spawn();
     }
 }
 pub fn start() {
-    spawn("--guard", std::process::id());
+    // Login and portable starts keep their original PID. Protect their watcher
+    // too. If Windows forbids separation, no heartbeat means no takeover.
+    let limits = job_limits();
+    if limits.contains(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) && std::env::var_os("SMOOTH_TEST").is_none() {
+        let Some(flags) = independent_flags(limits) else { return record("shared-launcher-job") };
+        spawn("--guard", std::process::id(), flags);
+    } else {
+        spawn("--guard", std::process::id(), DETACHED);
+    }
 }
-/// The guard is started by a process that ends at once. That way it belongs to nobody, and
-/// "End process tree" in Task Manager does not reach it.
+/// The intermediate process isolates the watcher from ordinary tree shutdown.
 pub fn detach(pid: u32) {
-    spawn("--watch", pid);
+    spawn("--watch", pid, DETACHED);
 }
 
 // Only the watcher keeps this event open. If it never starts or dies, the UI
@@ -165,6 +211,17 @@ pub fn ended(pid: u32, time: Duration) -> bool {
 mod tests {
     use super::*;
     use std::sync::mpsc::channel;
+
+    #[test]
+    fn only_short_lived_jobs_with_explicit_permission_relaunch() {
+        let kill = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        assert_eq!(independent_flags(JOB_OBJECT_LIMIT(0)), None);
+        assert_eq!(independent_flags(JOB_OBJECT_LIMIT_BREAKAWAY_OK), None);
+        assert_eq!(independent_flags(kill), None);
+        let detached = CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0;
+        assert_eq!(independent_flags(kill | JOB_OBJECT_LIMIT_BREAKAWAY_OK), Some(detached | CREATE_BREAKAWAY_FROM_JOB.0));
+        assert_eq!(independent_flags(kill | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK), Some(detached));
+    }
 
     #[test]
     fn stalled_ui_rescues_once_then_rearms_and_exits() {

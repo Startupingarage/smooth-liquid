@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-29. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-30. See CHANGES.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod acts;
 mod app;
@@ -18,13 +18,13 @@ mod mem_review;
 mod overlay;
 mod palette;
 mod pick;
+mod processes;
 mod render;
 mod search;
 mod setup;
 mod snap;
 mod state;
 mod studio;
-mod processes;
 mod surface;
 mod take;
 mod ui;
@@ -89,6 +89,7 @@ fn main() {
     smooth_core::i18n::set_language(util::system_look().polish, util::russian_ui());
     match first {
         "" if !install::installed() => end(setup::choose()),
+        "" if std::env::current_exe().is_ok_and(|exe| guard::launch_independent(&exe)) => (),
         "" | "--portable" | "--try" => run(first == "--try", false),
         "--login" => {
             if install::login_enabled() {

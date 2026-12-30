@@ -1,4 +1,4 @@
-// Smooth Liquid. Modified by Startupingarage on 2026-12-27. See CHANGES.md.
+// Smooth Liquid. Modified by Startupingarage on 2026-12-30. See CHANGES.md.
 //! Everything written outside the data folder: starting with Windows, the installed copy, and
 //! the connection to Claude Code. All of it belongs to the current user and can be undone.
 use crate::win::{call, Call};
@@ -148,7 +148,7 @@ fn install_from(from: PathBuf, launch: bool) -> Done {
         if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some() {
             util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &login_command(&to))?;
         }
-        if launch {
+        if launch && !crate::guard::launch_independent(&to) {
             Command::new(&to).current_dir(home()).spawn().map_err(wrong)?;
         }
     }
