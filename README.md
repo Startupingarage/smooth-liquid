@@ -19,7 +19,7 @@
 </a>
 
 <p align="center">
-  <a href="docs/smooth-liquid.mp4?raw=true">Обзор за 16 секунд · MP4, 1080p</a>　·
+  <a href="docs/smooth-liquid.mp4?raw=true">Скачать обзор · 16 секунд, MP4, 1080p</a>　·
   <a href="docs/smooth-liquid-still.webp">Кадр без анимации</a>
 </p>
 
@@ -36,7 +36,7 @@
 9. **[English](#english)** — overview, download and setup.
 10. **[Исходный код и лицензия](#исходный-код-и-лицензия)** — сборка, тесты и сторонние компоненты.
 
-**33 коротких ролика** показывают отдельные действия. Раскройте нужный пример, чтобы посмотреть его прямо на странице. Щелчок по записи открывает MP4.
+**33 коротких ролика** показывают отдельные действия. Раскройте нужный пример, чтобы посмотреть его прямо на странице. Чтобы скачать ролик в MP4, нажмите на него.
 
 ## Рабочий стол
 
@@ -128,7 +128,7 @@
 
 **Попробуйте на двух папках.** Откройте первую, нажмите <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd> и перейдите к копии во второй панели. Пути и содержимое обеих папок видны одновременно. Клавиша <kbd>F6</kbd> переключает активную сторону.
 
-**[Расширенный обзор · 50 секунд](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid.mp4)** — от сравнения двух папок до готовой подборки файлов для отправки.
+**[Скачать расширенный обзор · 50 секунд](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid.mp4)** — от сравнения двух папок до готовой подборки файлов для отправки.
 
 ### Проверить, каких файлов не хватает в копии
 
@@ -810,13 +810,13 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Liquid\smooth.exe'
 
 ## English
 
-**[Download Smooth Liquid 0.5.22 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid-Setup.exe)** · [16-second overview](docs/smooth-liquid.mp4?raw=true) (Russian UI and captions) · [RustyFiles walkthrough](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid.mp4) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/SHA256SUMS.txt)
+**[Download Smooth Liquid 0.5.22 for Windows x64](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid-Setup.exe)** · [Download the 16-second overview](docs/smooth-liquid.mp4?raw=true) (MP4, Russian UI and captions) · [RustyFiles walkthrough](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/Smooth-Liquid.mp4) · [SHA-256](https://github.com/Startupingarage/smooth-liquid/releases/download/v0.5.22/SHA256SUMS.txt)
 
-Smooth Liquid is a customizable taskbar for Windows 10 22H2 and Windows 11. Pin it to the top or bottom of your screen and match the glass and accent color to your wallpaper. Use [Start](docs/demos/launcher.mp4?raw=true) to find an app, [recover a copied line](docs/demos/clipboard.mp4?raw=true) or [snap a window into place](docs/demos/zones.mp4?raw=true). The interface is available in English, Russian and Polish.
+Smooth Liquid is a customizable taskbar for Windows 10 22H2 and Windows 11. Pin it to the top or bottom of your screen and match the glass and accent color to your wallpaper. Use [Start](docs/demos/launcher.mp4?raw=true) to find an app, [recover a copied line](docs/demos/clipboard.mp4?raw=true) or [snap a window into place](docs/demos/zones.mp4?raw=true) (short MP4 downloads with Russian labels). The interface is available in English, Russian and Polish.
 
 The folder next to Start opens [RustyFiles](#rustyfiles), the included file manager. Compare a working folder against a backup, review two versions of a brief or gather files from several folders in one pass.
 
-**Try it with your own files.** Each link below opens a short MP4 with Russian labels.
+**Try it with your own files.** Each link below downloads a short MP4 with Russian labels.
 
 - [Compare two folders](docs/demos/compare.mp4?raw=true) with **Ctrl+Shift+D** for dual panes and **Shift+F2** to highlight differences in names, sizes or timestamps. **Shift+F5** copies the selection across.
 - [Collect files](docs/demos/shelf.mp4?raw=true) from multiple folders with **Ctrl+Shift+S** and copy them together from the shelf.

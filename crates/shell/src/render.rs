@@ -566,9 +566,14 @@ fn view_at(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, time: Optio
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let monitor = if matches!(list.first(), Some(What::Settings(_))) { crate::overlay::PREFERENCES } else { 1 };
+    let mut ctx = Ctx { apps: 10, monitor, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
         None => (1920.0, 130.0),
+        Some(What::Settings(Page::Bar)) => {
+            let s = views::size(st, sh, ctx, &What::Settings(Page::Bar));
+            (s.0 + 80.0, 648.0 + 80.0)
+        }
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
             (s.0 + 80.0, s.1 + 80.0)
